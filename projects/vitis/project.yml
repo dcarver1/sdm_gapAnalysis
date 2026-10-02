@@ -5,12 +5,13 @@ family: Vitaceae
 
 taxonomy:
   reference: wcvp          # wcvp | wfo | file
-  input_id: wcvp_current   # the checklist copy (or the index file, for `file`)
+  input_id: wcvp_2026-06-04   # the checklist copy (or the index file, for `file`)
   overrides: overrides.csv
 
 sources:
   gbif:
     input_id: ~            # set by fetch_gbif()
+    living_specimen_type: G   # G | H: how LIVING_SPECIMEN records are typed
     query:
       names: [Vitis]             # resolved to backbone keys; also matched as verbatim "<name>*"
       extra_verbatim_names: []   # names the GBIF backbone files under another genus
@@ -27,7 +28,6 @@ region:
 
 layers:
   predictors: ~
-  ecoregions: ~
+  ecoregions: tnc_ecoregions_2.0
   protected_areas: ~
-  countries: ~
-  land: ~
+  countries: ne_countries_10m_5.1.1

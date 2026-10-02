@@ -1,14 +1,49 @@
+# Fates that take a record out of every count: it is not a wild record of
+# the concept at all. A record with missing or doubtful coordinates is still
+# a record of the taxon, so it is counted.
+uncounted_fates <- c("curator_removed", "unresolved_name", "excluded_name", "hybrid",
+                     "absent_record", "fossil", "not_wild", "duplicate")
+
 #' Which records feed which metric
 #'
-#' The one place this is stated. Counts and SRSex use every record assigned to
-#' the concept that is not a duplicate or excluded name, with or without
-#' coordinates. Model points and the spatial metrics use records with fate
-#' `kept` that are inside the study extent (and survive thinning, for model
-#' fitting only).
+#' The one place this is stated.
+#' - `counted`: every record of the concept except those in `uncounted_fates`.
+#'   Records without coordinates, and records whose coordinates failed a
+#'   test, are included. These totals feed SRSex.
+#' - `spatial`: counted records with fate `kept`: usable coordinates. These
+#'   feed the model and the geographic and ecological metrics, after the
+#'   run's own study-extent and thinning steps.
 #'
-#' @return List of record-id vectors: `counts`, `spatial`, `model`.
-record_sets <- function(records) {
-  not_implemented()
+#' @param occurrence Occurrence table.
+#' @return `occurrence` with logical columns `counted` and `spatial`.
+record_sets <- function(occurrence) {
+  occurrence$counted <- !is.na(occurrence$concept_id) & !occurrence$fate %in% uncounted_fates
+  occurrence$spatial <- occurrence$counted & occurrence$fate == "kept"
+  occurrence
+}
+
+#' Record counts per modelled concept
+#'
+#' The totals `GapAnalysis` reports: all records, G and H, and how many of
+#' each have usable coordinates.
+record_counts <- function(occurrence, index) {
+  concepts <- unique(index[index$model & index$relationship == "accepted",
+                           c("concept_id", "concept_name")])
+  sets <- record_sets(occurrence)
+  n <- function(id, condition) sum(sets$concept_id %in% id & condition)
+  rows <- lapply(concepts$concept_id, function(id) {
+    data.frame(
+      total_records = n(id, sets$counted),
+      total_G = n(id, sets$counted & sets$type == "G"),
+      total_H = n(id, sets$counted & sets$type == "H"),
+      G_with_coordinates = n(id, sets$spatial & sets$type == "G"),
+      H_with_coordinates = n(id, sets$spatial & sets$type == "H"),
+      not_counted = n(id, !sets$counted)
+    )
+  })
+  out <- cbind(concepts, do.call(rbind, rows))
+  rownames(out) <- NULL
+  out
 }
 
 #' One concept's results as rows of the long metrics table

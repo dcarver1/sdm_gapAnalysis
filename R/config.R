@@ -25,7 +25,13 @@ read_project <- function(project, root = ".") {
 #' @param path Path to a run config YAML.
 #' @return List of settings with defaults filled and validated.
 read_run_config <- function(path, default = "config/default.yml") {
-  not_implemented()
+  cfg <- utils::modifyList(yaml::read_yaml(default), yaml::read_yaml(path),
+                           keep.null = TRUE)
+  missing <- c("run_id", "project")[vapply(cfg[c("run_id", "project")], is.null, logical(1))]
+  if (length(missing)) {
+    stop(path, " must set: ", paste(missing, collapse = ", "), call. = FALSE)
+  }
+  cfg
 }
 
 #' Root of the external data folder

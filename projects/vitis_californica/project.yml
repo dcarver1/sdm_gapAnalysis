@@ -6,12 +6,14 @@ family: Vitaceae
 
 taxonomy:
   reference: wcvp          # wcvp | wfo | file
-  input_id: ~
+  input_id: wcvp_2026-06-04
+  scope: [Vitis californica]   # concepts to model; others are matched but not modelled
   overrides: overrides.csv
 
 sources:
   gbif:
     input_id: gbif_vitis_californica_0008384-260928105237408   # DOI 10.15468/dl.zjknvu
+    living_specimen_type: G   # G | H: how LIVING_SPECIMEN records are typed
     query:
       names: [Vitis californica]   # resolved to backbone keys; also matched as verbatim "<name>*"
       extra_verbatim_names: []
@@ -29,7 +31,6 @@ region:
 
 layers:
   predictors: ~
-  ecoregions: ~
+  ecoregions: tnc_ecoregions_2.0
   protected_areas: ~
-  countries: ~
-  land: ~
+  countries: ne_countries_10m_5.1.1

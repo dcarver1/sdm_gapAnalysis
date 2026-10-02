@@ -15,46 +15,76 @@ schema_occurrence <- c(
   input_id             = "character", # manifest row the record came from
   type                 = "character", # G (germplasm) | H (reference)
   basis_of_record      = "character",
+  occurrence_status    = "character", # PRESENT | ABSENT where the source states it
+  biological_status    = "character", # source's wild/cultivated/breeding code
   # names: matching uses verbatim_name only; the source's own interpretation
   # is kept for audit
   verbatim_name        = "character",
   parsed_name          = "character", # canonical, no authorship
   authorship           = "character",
+  name_qualifier       = "character", # cultivar | hybrid_formula | aff | cf
   source_interpreted_name = "character",
   concept_id           = "character", # most specific concept; NA if unmatched
-  match_type           = "character", # exact | synonym | fuzzy | override | unmatched
+  match_type           = "character", # exact | synonym | autonym | fuzzy | override |
+                                      # curator | excluded | hybrid_formula |
+                                      # unplaced | ambiguous | unmatched
   match_score          = "numeric",
   latitude             = "numeric",
   longitude            = "numeric",
   coord_uncertainty_m  = "numeric",
-  country_iso3         = "character",
+  country_iso3         = "character", # as stated by the source
+  coord_country_iso3   = "character", # country the coordinates fall in
   state_province       = "character",
   county               = "character",
   locality             = "character",
   year                 = "integer",
   institute_code       = "character",
   accession_number     = "character",
+  source_issues        = "character", # the source's own quality flags (GBIF `issue`)
   duplicate_group      = "character", # shared id across sources; NA if unique
-  flags                = "character", # every fate code that applies, ";"-separated
-  fate                 = "character"  # the first applicable code in fate_codes
+  review_status        = "character", # decided | reviewed | unreviewed (curator review)
+  flags                = "character", # every code that applies, advisory included, ";"-separated
+  fate                 = "character"  # the first applicable excluding code, else kept
 )
 
 #' Fate codes, in precedence order. `kept` means no code applies.
 #'
-#' Preprocessing codes describe the record. Run codes are added at the model
-#' stage and are written to the run folder, not to the occurrence table.
+#' Preprocessing codes describe the record and exclude it. Advisory codes are
+#' recorded in `flags` for review and for a run to act on, but do not change
+#' the fate. Run codes are added at the model stage and are written to the
+#' run folder, not to the occurrence table.
 #' @rdname schemas
 fate_codes <- list(
   preprocessing = c(
-    unresolved_name   = "verbatim name matches nothing in the taxonomy index",
+    curator_removed   = "removed by a curator (see the project's curation log)",
+    unresolved_name   = "verbatim name is unmatched, ambiguous or unplaced in the taxonomy index",
     excluded_name     = "name is explicitly excluded in the index",
+    hybrid            = "name is a hybrid formula; not counted toward either parent",
     absent_record     = "source marks the record as an absence",
     fossil            = "fossil specimen",
-    duplicate         = "same accession or specimen held in another source; not the primary",
+    not_wild          = "source marks the material as cultivated, bred or improved",
+    duplicate         = "same accession reported by another source; not the primary",
     no_coordinates    = "latitude or longitude missing",
-    coord_invalid     = "coordinates out of range, zero, or not numeric",
-    coord_in_sea      = "coordinates fall outside any land polygon",
-    coord_country_mismatch = "coordinates fall outside the stated country"
+    # coordinate tests from CoordinateCleaner, with its defaults
+    coord_invalid     = "coordinates not numeric or out of range (cc_val)",
+    coord_zero        = "within 0.5 degrees of 0,0, or zero latitude or longitude (cc_zero)",
+    coord_equal       = "latitude equals longitude (cc_equ)",
+    coord_in_sea      = "outside every country polygon (cc_sea)",
+    coord_country_mismatch = "outside the country the source states (cc_coun)",
+    coord_capital     = "within 10 km of a country capital (cc_cap)",
+    coord_centroid    = "within 1 km of a country or province centroid (cc_cen)",
+    coord_institution = "within 100 m of a herbarium, museum or botanic garden (cc_inst)",
+    coord_gbif_hq     = "at GBIF headquarters (cc_gbif)"
+  ),
+  # advisory flags are recorded in `flags` but never change a record's fate
+  advisory = c(
+    coord_outlier     = "geographic outlier within its concept (cc_outl, quantile method)",
+    coord_uncertainty_over_1km  = "stated coordinate uncertainty above 1 km, up to 5 km",
+    coord_uncertainty_over_5km  = "stated coordinate uncertainty above 5 km, up to 10 km",
+    coord_uncertainty_over_10km = "stated coordinate uncertainty above 10 km, up to 25 km",
+    coord_uncertainty_over_25km = "stated coordinate uncertainty above 25 km",
+    curator_restored  = "kept by a curator; overrides the automated excluding flags",
+    curator_reassigned = "moved to another concept by a curator"
   ),
   run = c(
     outside_extent    = "outside the study extent for this concept",
@@ -69,7 +99,7 @@ schema_taxonomy_index <- c(
   authorship         = "character",
   concept_id         = "character",
   concept_name       = "character",
-  relationship       = "character", # accepted | synonym | excluded
+  relationship       = "character", # accepted | synonym | excluded | unplaced
   parent_concept_id  = "character", # informational; roll-up is a run setting
   rank               = "character",
   hybrid             = "logical",
@@ -77,6 +107,7 @@ schema_taxonomy_index <- c(
   origin             = "character", # wcvp | wfo | file | override
   reference_version  = "character",
   reference_taxon_id = "character",
+  reference_status   = "character", # the reference's own status for the name
   reason             = "character", # overrides only
   decider            = "character", # overrides only
   decision_date      = "character"  # overrides only, ISO date
@@ -112,6 +143,26 @@ schema_manifest <- c(
   retrieved_by = "character", # fetch function name, or "manual"
   query        = "character", # JSON of the request, for API sources
   notes        = "character"
+)
+
+#' Curation log: one row per curator decision, append-only.
+#' @rdname schemas
+schema_curation <- c(
+  record_id     = "character",
+  action        = "character", # remove | restore | reassign | clear
+  concept_id    = "character", # reassign target
+  reason        = "character",
+  curator       = "character",
+  decision_date = "character"  # ISO date
+)
+
+#' Review log: which records a curator has looked at, per concept.
+#' @rdname schemas
+schema_reviewed <- c(
+  record_id   = "character",
+  concept_id  = "character", # the concept the record was reviewed under
+  curator     = "character",
+  review_date = "character"  # ISO date
 )
 
 #' Metrics: one long table per run.

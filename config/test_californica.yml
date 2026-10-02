@@ -1,0 +1,8 @@
+# Test run on the single-species project.
+
+run_id: test_californica
+project: vitis_californica
+
+occurrence:
+  version: test
+  overwrite: true    # a test table, rebuilt freely

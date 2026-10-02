@@ -4,7 +4,8 @@
 
 run_id: regression_published
 project: vitis
-occurrence_version: legacy_run09162026   # the old repo's model-data file, registered as an input
+occurrence:
+  read_version: legacy_run09162026   # the old repo's model-data file, registered as an input
 
 taxonomy:
   rollup: [vitis_cinerea, vitis_aestivalis]   # the old driver lumped these varieties

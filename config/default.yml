@@ -4,9 +4,18 @@
 
 run_id: ~            # required in a run file
 project: ~           # folder under projects/
-occurrence_version: ~  # dated occurrence table to read; ~ builds from sources
-taxonomy_snapshot: ~   # dated index in projects/<genus>/taxonomy/; ~ builds it
 seed: 1234
+
+occurrence:
+  read_version: ~    # use an existing occurrence table instead of building one
+  version: ~         # name of the table written; default today's date
+  overwrite: false   # replace an existing version of that name
+  fuzzy_threshold: 0.9
+  # CoordinateCleaner tests, run with that package's defaults (outliers is advisory)
+  coordinate_tests: [equal, zeros, seas, countries, capitals, centroids,
+                     institutions, gbif, outliers]
+  uncertainty_bands_km: [1, 5, 10, 25]   # advisory flag naming the highest band exceeded
+  duplicate_priority: [grin, genesys, gbif]
 
 taxonomy:
   rollup: false      # false | true | [parent concept ids]. GapAnalysis default: exact match

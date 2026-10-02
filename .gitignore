@@ -6,6 +6,9 @@ _targets/
 renv/library/
 # data root (SDM_GAP_DATA_ROOT, default data/): never in git
 data/
+# review sign-offs: one row per record reviewed, grows with the data.
+# Decisions (curation.csv, overrides.csv) are small and stay tracked.
+projects/*/reviewed.csv
 *.tif
 *.gpkg
 *.RDS
