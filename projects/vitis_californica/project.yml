@@ -1,0 +1,35 @@
+# Single-species test project: small input data to run checks against.
+# input_id values refer to manifest/inputs.csv.
+
+genus: Vitis
+family: Vitaceae
+
+taxonomy:
+  reference: wcvp          # wcvp | wfo | file
+  input_id: ~
+  overrides: overrides.csv
+
+sources:
+  gbif:
+    input_id: gbif_vitis_californica_0008384-260928105237408   # DOI 10.15468/dl.zjknvu
+    query:
+      names: [Vitis californica]   # resolved to backbone keys; also matched as verbatim "<name>*"
+      extra_verbatim_names: []
+  genesys:
+    input_id: genesys_vitis_californica_20261002
+    query:
+      genus: Vitis
+      species: [californica]
+  grin:
+    input_id: grin_vitis_202306
+
+region:
+  countries: [USA, MEX]
+  extent_table: ~
+
+layers:
+  predictors: ~
+  ecoregions: ~
+  protected_areas: ~
+  countries: ~
+  land: ~

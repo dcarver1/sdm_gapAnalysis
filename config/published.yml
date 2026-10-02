@@ -1,0 +1,14 @@
+# Regression config: the published Vitis method, all switches off.
+# Baseline to reproduce: run09162026_1k in cwr_wildgrapes, taxa nesbittiana,
+# biformis, x doaniana, x champinii.
+
+run_id: regression_published
+project: vitis
+occurrence_version: legacy_run09162026   # the old repo's model-data file, registered as an input
+
+taxonomy:
+  rollup: [vitis_cinerea, vitis_aestivalis]   # the old driver lumped these varieties
+
+model:
+  variable_selection:
+    workers: 8       # as published

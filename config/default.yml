@@ -1,0 +1,45 @@
+# Defaults for a run. A run file states only what differs.
+# Method switches marked "published" reproduce the Vitis paper's behaviour;
+# none becomes a default here until validated on all taxa (docs/decisions.md).
+
+run_id: ~            # required in a run file
+project: ~           # folder under projects/
+occurrence_version: ~  # dated occurrence table to read; ~ builds from sources
+taxonomy_snapshot: ~   # dated index in projects/<genus>/taxonomy/; ~ builds it
+seed: 1234
+
+taxonomy:
+  rollup: false      # false | true | [parent concept ids]. GapAnalysis default: exact match
+
+extent:
+  apply: true
+  table: ~           # concept id -> region codes; from the project
+
+model:
+  min_points: 8      # fewer -> buffer method
+  buffer_km: 50
+  folds: by_point_count   # 3 / 6 / 10, as published
+  thin:
+    enabled: false   # published: off
+    distance_km: 5
+    min_points: 50
+  corr_pruning:
+    threshold: 0.7
+    full: false      # published: only the top 5 predictors tested
+  variable_selection:
+    workers: 4
+  validity:
+    auc_min: 0.7
+    auc_sd_max: 0.15
+    asd15_max: 10
+    on_fail: flag    # flag (published: nothing acts on it) | buffer
+
+gap:
+  g_buffer_km: 50
+  limit_by_points: false
+  ecoregion_id: ECO_ID_U
+
+compute:
+  taxon_workers: 3
+  memory_gb_per_taxon: 25
+  tmp_dir: /mnt/scratch/tmp

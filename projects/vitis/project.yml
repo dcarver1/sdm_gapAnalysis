@@ -1,0 +1,33 @@
+# Everything specific to the genus. input_id values refer to manifest/inputs.csv.
+
+genus: Vitis
+family: Vitaceae
+
+taxonomy:
+  reference: wcvp          # wcvp | wfo | file
+  input_id: wcvp_current   # the checklist copy (or the index file, for `file`)
+  overrides: overrides.csv
+
+sources:
+  gbif:
+    input_id: ~            # set by fetch_gbif()
+    query:
+      names: [Vitis]             # resolved to backbone keys; also matched as verbatim "<name>*"
+      extra_verbatim_names: []   # names the GBIF backbone files under another genus
+  genesys:
+    input_id: ~            # set by fetch_genesys()
+    query:
+      genus: Vitis
+  grin:
+    input_id: ~            # registered by hand with manifest_add()
+
+region:
+  countries: [USA, CAN, MEX]
+  extent_table: ~          # concept id -> state/province codes
+
+layers:
+  predictors: ~
+  ecoregions: ~
+  protected_areas: ~
+  countries: ~
+  land: ~

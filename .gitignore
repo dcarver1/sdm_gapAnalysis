@@ -1,0 +1,12 @@
+.Rproj.user/
+.Rhistory
+.RData
+.Renviron
+_targets/
+renv/library/
+# data root (SDM_GAP_DATA_ROOT, default data/): never in git
+data/
+*.tif
+*.gpkg
+*.RDS
+*.rds
