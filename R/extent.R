@@ -1,35 +1,51 @@
-#' Apply variety roll-up for a run
+#' Records of one concept for a run
 #'
-#' Default off, matching `GapAnalysis`, which selects records with
-#' `species == taxon` exactly. When on, records of a child concept also count
-#' toward its parent. Records are not duplicated in the occurrence table; the
-#' result is the record set per concept for this run, with a `direct` column.
+#' Default: a record counts only toward the concept it is assigned to, as in
+#' `GapAnalysis` (`species == taxon`). With roll-up, records of child concepts
+#' (varieties, subspecies) also count toward their parent.
 #'
 #' @param occurrence Occurrence table.
 #' @param index Taxonomy index (for `parent_concept_id`).
+#' @param concept_id Concept to collect records for.
 #' @param rollup `FALSE`, `TRUE`, or a character vector of parent concept ids.
-#' @return Data frame: concept_id, record_id, direct (logical).
-apply_rollup <- function(occurrence, index, rollup = FALSE) {
-  not_implemented()
+#' @return The concept's records, with `direct` (`FALSE` for rolled-up ones).
+concept_records <- function(occurrence, index, concept_id, rollup = FALSE) {
+  rolls <- isTRUE(rollup) || concept_id %in% unlist(rollup)
+  children <- if (rolls) unique(index$concept_id[index$parent_concept_id %in% concept_id]) else character(0)
+  records <- occurrence[occurrence$concept_id %in% c(concept_id, children), ]
+  records$direct <- records$concept_id %in% concept_id
+  records
 }
 
-#' Apply the study-extent rule to one concept's records
+#' Mark the run-level fate of a concept's records
 #'
-#' A run decision, separate from coordinate QC. Matches on concept id, never
-#' on name strings. Records outside get the run fate `outside_extent`.
+#' Adds `run_fate`: `model` for records used as model points; otherwise why
+#' not (`not_spatial`: no usable coordinates; `outside_region`: outside the
+#' project's region; `thinned`).
 #'
-#' @param records One concept's records.
-#' @param extent_table Concept id -> permitted region codes; concepts with no
-#'   row are reported, not silently passed.
-#' @param regions `terra` vector of the region polygons.
-apply_extent <- function(records, extent_table, regions) {
-  not_implemented()
-}
+#' @param records A concept's records, with `spatial` from `record_sets()`.
+#' @param extent Project region (`terra` extent).
+#' @param thin List with `enabled`, `distance_km`, `min_points`: reference
+#'   (H) points are thinned to one per `distance_km` when the taxon has more
+#'   than `min_points` of them. Germplasm points are never thinned.
+run_fates <- function(records, extent, thin, seed) {
+  records$run_fate <- ifelse(records$spatial, "model", "not_spatial")
+  e <- as.vector(extent)
+  inside <- records$longitude >= e[1] & records$longitude <= e[2] &
+    records$latitude >= e[3] & records$latitude <= e[4]
+  records$run_fate[records$spatial & !inside] <- "outside_region"
 
-#' Thin points for modelling
-#'
-#' @param distance_km,min_points From the run config. Thinned records get the
-#'   run fate `thinned`.
-thin_points <- function(records, distance_km, min_points) {
-  not_implemented()
+  h <- which(records$run_fate == "model" & records$type == "H")
+  if (isTRUE(thin$enabled) && length(h) > thin$min_points) {
+    set.seed(seed)
+    thinned <- spThin::thin(
+      loc.data = data.frame(records[h, c("latitude", "longitude")], taxon = "taxon"),
+      lat.col = "latitude", long.col = "longitude", spec.col = "taxon",
+      thin.par = thin$distance_km, reps = 5, locs.thinned.list.return = TRUE,
+      write.files = FALSE, write.log.file = FALSE, verbose = FALSE
+    )
+    keep <- as.integer(rownames(thinned[[which.max(vapply(thinned, nrow, integer(1)))]]))
+    records$run_fate[h[-keep]] <- "thinned"
+  }
+  records
 }

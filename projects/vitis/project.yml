@@ -23,11 +23,10 @@ sources:
     input_id: ~            # registered by hand with manifest_add()
 
 region:
-  countries: [USA, CAN, MEX]
-  extent_table: ~          # concept id -> state/province codes
+  extent: ~   # [xmin, xmax, ymin, ymax]
 
 layers:
   predictors: ~
-  ecoregions: tnc_ecoregions_2.0
+  ecoregions: resolve_ecoregions_2017
   protected_areas: ~
   countries: ne_countries_10m_5.1.1

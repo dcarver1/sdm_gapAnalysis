@@ -1,63 +1,262 @@
 #' Per-taxon modelling steps
 #'
 #' All spatial work uses `terra`. Every function takes its inputs as
-#' arguments and its settings from the run config list `cfg`; none reads
-#' globals. Randomness comes from a seed derived from `cfg$seed` and the
-#' concept id, so a taxon's result does not depend on which other taxa ran.
+#' arguments and its settings from the run config; none reads globals.
+#' Randomness comes from a seed derived from the run seed and the concept id,
+#' so a taxon's result does not depend on which other taxa ran.
 #' @name model
 NULL
 
-#' @describeIn model Ecoregions containing at least one model point,
-#'   dissolved to one feature per ecoregion id.
-natural_area <- function(points, ecoregions, id_column) {
-  not_implemented()
+#' @describeIn model Seed for one taxon.
+taxon_seed <- function(seed, concept_id) {
+  codes <- utf8ToInt(concept_id)
+  as.integer(seed + sum(codes * seq_along(codes)) %% 100000L)
 }
 
-#' @describeIn model Background points within the natural area.
-background_points <- function(natural_area, template, cfg, seed) {
-  not_implemented()
+#' @describeIn model Ecoregions containing at least one model point, one
+#'   feature per ecoregion id, cut to the project region. This is the area the
+#'   model is fitted and projected in.
+#' @param points `terra` points.
+#' @param ecoregions `terra` polygons.
+#' @param id_column Ecoregion id field.
+#' @param extent Project region.
+natural_area <- function(points, ecoregions, id_column, extent) {
+  ecoregions <- terra::crop(ecoregions, extent)
+  hit <- terra::extract(ecoregions[, id_column], points)
+  ids <- unique(stats::na.omit(hit[[id_column]]))
+  if (!length(ids)) stop("No model point falls in an ecoregion.", call. = FALSE)
+  area <- ecoregions[ecoregions[[id_column]][[1]] %in% ids, ]
+  terra::aggregate(area, by = id_column)
+}
+
+#' @describeIn model Random background points in the natural area: one per
+#'   square kilometre, up to `max_points`.
+background_points <- function(natural_area, max_points = 10000, seed = NULL) {
+  area_km2 <- sum(terra::expanse(natural_area, unit = "km"))
+  n <- as.integer(min(max_points, floor(area_km2)))
+  if (!is.null(seed)) set.seed(seed)
+  sample <- terra::spatSample(natural_area, size = n, method = "random")
+  xy <- terra::crds(sample)
+  data.frame(longitude = xy[, 1], latitude = xy[, 2])
 }
 
 #' @describeIn model Predictor values at presence and background points.
-model_data <- function(points, background, predictors) {
-  not_implemented()
+#'   Points with no predictor value (sea, outside the grid) are dropped.
+#' @param presence Data frame with `longitude`, `latitude`.
+#' @return Data frame: presence (1/0), longitude, latitude, one column per
+#'   predictor.
+model_data <- function(presence, background, predictors) {
+  xy <- rbind(
+    data.frame(presence = 1L, presence[c("longitude", "latitude")]),
+    data.frame(presence = 0L, background[c("longitude", "latitude")])
+  )
+  values <- terra::extract(predictors, as.matrix(xy[c("longitude", "latitude")]))
+  data <- cbind(xy, values)
+  data <- data[stats::complete.cases(data), ]
+  rownames(data) <- NULL
+  data
 }
 
-#' @describeIn model VSURF selection then correlation pruning.
-#'   `cfg$model$corr_pruning$full` controls whether every selected predictor
-#'   is tested or only the top five (published behaviour).
-select_variables <- function(model_data, cfg, seed) {
-  not_implemented()
+#' @describeIn model Drop predictors correlated with a more important one.
+#'   Walks the predictors in order of importance; each one not already
+#'   dropped removes every later predictor with |r| above `threshold`.
+#' @param x Predictor columns, ordered by importance.
+#' @param full Test every predictor (`TRUE`) or only the top five, as in the
+#'   published method.
+#' @return Names of the predictors kept.
+prune_correlated <- function(x, threshold = 0.7, full = FALSE) {
+  correlation <- stats::cor(x, method = "pearson")
+  names <- colnames(correlation)
+  dropped <- character(0)
+  last <- if (full) length(names) else min(5, length(names))
+  for (i in seq_len(last)) {
+    if (names[i] %in% dropped || i == length(names)) next
+    later <- names[(i + 1):length(names)]
+    dropped <- union(dropped, later[abs(correlation[later, names[i]]) > threshold])
+  }
+  setdiff(names, dropped)
 }
 
-#' @describeIn model k-fold maxnet. Returns fold models, evaluation table and
-#'   the seed and fold assignment actually used. Projection is a separate
-#'   step so fold rasters are written to the run's temp folder, not the system
-#'   temp dir.
-fit_sdm <- function(model_data, variables, cfg, seed) {
-  not_implemented()
+#' @describeIn model Variable selection: VSURF's thresholding step ranks the
+#'   predictors and drops the uninformative ones; correlation pruning then
+#'   removes redundant ones. Reproducible for a given seed and worker count.
+#' @return List: `variables` (kept, in order of importance) and `table` (every
+#'   ranked predictor with its importance and whether it was kept).
+select_variables <- function(data, predictor_names, cfg, seed) {
+  workers <- cfg$model$variable_selection$workers
+  old_kind <- RNGkind("L'Ecuyer-CMRG")
+  on.exit(do.call(RNGkind, as.list(old_kind)))
+  set.seed(seed)
+  vsurf <- VSURF::VSURF_thres(
+    x = data[predictor_names], y = factor(data$presence),
+    parallel = workers > 1, clusterType = "FORK", ncores = workers, verbose = FALSE
+  )
+  ranked <- predictor_names[vsurf$varselect.thres]
+  kept <- prune_correlated(data[ranked], cfg$model$corr_pruning$threshold,
+                           isTRUE(cfg$model$corr_pruning$full))
+  list(
+    variables = kept,
+    table = data.frame(variable = ranked, importance = vsurf$imp.varselect.thres,
+                       selected = ranked %in% kept)
+  )
 }
 
-#' @describeIn model Project folds with `terra::predict`, summarise to median
-#'   and standard deviation, threshold to a binary map.
-project_sdm <- function(fit, predictors, natural_area, cfg, tmp_dir) {
-  not_implemented()
+# Threshold from a ROC curve: the candidates are the points of maximum TSS
+# and of minimum distance to the top-left corner; the one with the highest
+# specificity is used.
+roc_threshold <- function(roc) {
+  s <- data.frame(sensi = round(roc$sensitivities, 3), speci = round(roc$specificities, 3),
+                  threshold = round(roc$thresholds, 3))
+  s <- s[is.finite(s$threshold), ]
+  tss <- s$sensi + s$speci - 1
+  distance <- sqrt((1 - s$sensi)^2 + (s$speci - 1)^2)
+  candidates <- s[tss == max(tss) | distance == min(distance), ]
+  candidates[which.max(candidates$speci), ]
 }
 
-#' @describeIn model Validity rule (mean test AUC, SD of AUC, ASD15) from
-#'   `cfg$model$validity`. Returns pass/fail and the reason.
-assess_validity <- function(fit, projection, cfg) {
-  not_implemented()
+#' @describeIn model k-fold maxnet. The number of folds and the feature
+#'   classes follow the number of presences (8-12: 3 folds, linear + product;
+#'   13-25: 6 folds; more: 10 folds, linear + quadratic + product + hinge).
+#'   In each fold the training presences are also added to the background.
+#'   Folds are drawn over all rows; a draw leaving a fold without presences
+#'   in training or test is redrawn.
+#' @return List: `models`, `evaluation` (one row per fold), `fold`, `features`,
+#'   `variables`, `draws`. `NULL` below the minimum number of presences.
+fit_sdm <- function(data, variables, cfg, seed) {
+  loadNamespace("maxnet")
+  n <- sum(data$presence == 1)
+  if (n < cfg$model$min_points) return(NULL)
+  k <- if (n <= 12) 3 else if (n <= 25) 6 else 10
+  features <- if (n <= 12) "lp" else "lqph"
+
+  set.seed(seed)
+  for (draws in 1:10) {
+    fold <- sample(rep(seq_len(k), length.out = nrow(data)))
+    presences <- table(factor(fold[data$presence == 1], levels = seq_len(k)))
+    if (all(presences > 0) && all(presences < n)) break
+  }
+  if (any(presences == 0)) stop("Could not draw folds with presences in every fold.", call. = FALSE)
+
+  fit_fold <- function(i) {
+    train <- data[fold != i, ]
+    test <- data[fold == i, ]
+    fit_data <- rbind(train, transform(train[train$presence == 1, ], presence = 0L))
+    fit <- function(classes) {
+      maxnet::maxnet(
+        p = fit_data$presence, data = fit_data[variables], regmult = cfg$model$regmult,
+        f = maxnet::maxnet.formula(fit_data$presence, fit_data[variables], classes = classes)
+      )
+    }
+    used <- features
+    model <- tryCatch(fit(features), error = function(e) {
+      used <<- "lp"
+      fit("lp")
+    })
+    predict_at <- function(d) as.numeric(stats::predict(model, d[variables], type = "logistic"))
+    roc <- function(d, p) pROC::roc(d$presence, p, levels = c(0, 1), direction = "<", quiet = TRUE)
+    roc_train <- roc(train, predict_at(train))
+    threshold <- roc_threshold(roc_train)
+    pred_test <- predict_at(test)
+    positive <- pred_test >= threshold$threshold
+    a <- sum(positive & test$presence == 1)
+    b <- sum(positive & test$presence == 0)
+    c <- sum(!positive & test$presence == 1)
+    d <- sum(!positive & test$presence == 0)
+    list(model = model, evaluation = data.frame(
+      fold = i, features = used,
+      n_train_presence = sum(train$presence == 1), n_test_presence = sum(test$presence == 1),
+      auc_train = as.numeric(roc_train$auc), auc_test = as.numeric(roc(test, pred_test)$auc),
+      threshold = threshold$threshold,
+      sensitivity_train = threshold$sensi, specificity_train = threshold$speci,
+      sensitivity_test = a / (a + c), specificity_test = d / (b + d)
+    ))
+  }
+  workers <- min(k, cfg$model$fold_workers)
+  folds <- if (workers > 1) parallel::mclapply(seq_len(k), fit_fold, mc.cores = workers)
+           else lapply(seq_len(k), fit_fold)
+  failed <- vapply(folds, inherits, logical(1), what = "try-error")
+  if (any(failed)) stop("Fold ", which(failed)[1], " failed: ", folds[[which(failed)[1]]], call. = FALSE)
+  list(
+    models = lapply(folds, `[[`, "model"),
+    evaluation = do.call(rbind, lapply(folds, `[[`, "evaluation")),
+    fold = fold, features = features, variables = variables, draws = draws
+  )
 }
 
-#' @describeIn model Buffer distribution, used below `cfg$model$min_points`
-#'   and, when `cfg$model$validity$on_fail` is `buffer`, for invalid models.
-buffer_distribution <- function(points, natural_area, template, cfg) {
-  not_implemented()
+#' @describeIn model Project every fold over the natural area with
+#'   `terra::predict`, summarise to median, mean and standard deviation, and
+#'   threshold the median (mean of the fold thresholds) to a map of 1 / NA.
+#'   Rasters are written to `dir`.
+#' @return List: file paths, `threshold`, and `asd15`, the percentage of
+#'   cells whose standard deviation across folds exceeds 0.15.
+project_sdm <- function(fit, predictors, natural_area, dir) {
+  # the folds may have been fitted in forked workers, leaving maxnet (and its
+  # predict method) unloaded in this process
+  loadNamespace("maxnet")
+  env <- terra::mask(terra::crop(predictors[[fit$variables]], natural_area), natural_area)
+  folds <- terra::rast(lapply(fit$models, function(model) {
+    terra::predict(env, model, type = "logistic", na.rm = TRUE)
+  }))
+  threshold <- mean(fit$evaluation$threshold)
+  median <- terra::median(folds, na.rm = TRUE)
+  stdev <- terra::stdev(folds, na.rm = TRUE)
+  files <- c(median = "sdm_median.tif", mean = "sdm_mean.tif", stdev = "sdm_stdev.tif",
+             distribution = "distribution.tif")
+  files <- stats::setNames(file.path(dir, files), names(files))
+  write <- function(x, file, name) {
+    names(x) <- name
+    terra::writeRaster(x, file, overwrite = TRUE, gdal = "COMPRESS=DEFLATE")
+  }
+  write(median, files[["median"]], "median")
+  write(terra::mean(folds, na.rm = TRUE), files[["mean"]], "mean")
+  write(stdev, files[["stdev"]], "stdev")
+  write(terra::ifel(median > threshold, 1, NA), files[["distribution"]], "distribution")
+  list(files = files, threshold = threshold,
+       asd15 = 100 * terra::global(stdev > 0.15, "mean", na.rm = TRUE)[[1]])
 }
 
-#' @describeIn model Choose the distribution used for scoring and record why.
-#' @return List: raster, method (`sdm` | `buffer` | `none`), reason.
-choose_distribution <- function(n_points, validity, projection, buffer, cfg) {
-  not_implemented()
+#' @describeIn model Validity rule: mean test AUC, its standard deviation
+#'   across folds, and ASD15, against the limits in `cfg$model$validity`.
+#' @return One-row data frame: the three values, `valid`, and `reason`.
+assess_validity <- function(evaluation, asd15, cfg) {
+  limits <- cfg$model$validity
+  atauc <- mean(evaluation$auc_test)
+  stauc <- stats::sd(evaluation$auc_test)
+  reasons <- c(
+    if (atauc <= limits$auc_min) "low mean test AUC",
+    if (stauc >= limits$auc_sd_max) "high SD of test AUC",
+    if (asd15 > limits$asd15_max) "high ASD15"
+  )
+  data.frame(mean_test_auc = atauc, sd_test_auc = stauc, asd15 = asd15,
+             valid = !length(reasons),
+             reason = if (length(reasons)) paste(reasons, collapse = "; ") else "all conditions met")
+}
+
+#' @describeIn model Buffer distribution: a circle of `buffer_km` round every
+#'   point, within the natural area, on the predictor grid. Used when there
+#'   are too few points to model.
+buffer_distribution <- function(points, natural_area, template, buffer_km, file) {
+  grid <- terra::mask(terra::crop(template, natural_area), natural_area)
+  buffer <- terra::buffer(points, width = buffer_km * 1000)
+  distribution <- terra::mask(terra::rasterize(buffer, grid, field = 1), grid)
+  names(distribution) <- "distribution"
+  terra::writeRaster(distribution, file, overwrite = TRUE, gdal = "COMPRESS=DEFLATE")
+  file
+}
+
+#' @describeIn model Protected areas as a 1 / NA raster on the predictor grid
+#'   (a cell is protected when its centre falls in a polygon). Derived once
+#'   per project and resolution, written under `derived/` in the data root.
+protected_area_raster <- function(project) {
+  template <- terra::rast(input_path(project$layers$predictors))[[1]]
+  file <- file.path(data_root(), "derived", project$name,
+                    paste0("protected_", project$layers$protected_areas, "_on_",
+                           project$layers$predictors, ".tif"))
+  if (file.exists(file)) return(file)
+  dir.create(dirname(file), recursive = TRUE, showWarnings = FALSE)
+  polygons <- terra::vect(input_path(project$layers$protected_areas))
+  raster <- terra::rasterize(polygons, template, field = 1)
+  names(raster) <- "protected"
+  terra::writeRaster(raster, file, gdal = "COMPRESS=DEFLATE")
+  file
 }

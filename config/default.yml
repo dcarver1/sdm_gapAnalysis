@@ -20,14 +20,13 @@ occurrence:
 taxonomy:
   rollup: false      # false | true | [parent concept ids]. GapAnalysis default: exact match
 
-extent:
-  apply: true
-  table: ~           # concept id -> region codes; from the project
-
 model:
-  min_points: 8      # fewer -> buffer method
-  buffer_km: 50
-  folds: by_point_count   # 3 / 6 / 10, as published
+  min_points: 8      # fewer model points -> buffer method
+  buffer_km: 50      # radius of the buffer method
+  background_max: 10000   # one background point per km2 of natural area, up to this
+  regmult: 1         # maxnet regularisation multiplier
+  # folds and feature classes follow the number of presences: see fit_sdm()
+  fold_workers: 4
   thin:
     enabled: false   # published: off
     distance_km: 5
@@ -40,13 +39,13 @@ model:
   validity:
     auc_min: 0.7
     auc_sd_max: 0.15
-    asd15_max: 10
+    asd15_max: 10    # percent of cells with SD across folds above 0.15
     on_fail: flag    # flag (published: nothing acts on it) | buffer
 
 gap:
   g_buffer_km: 50
   limit_by_points: false
-  ecoregion_id: ECO_ID_U
+  ecoregion_id: ECO_ID   # RESOLVE Ecoregions 2017
 
 compute:
   taxon_workers: 3

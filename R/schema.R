@@ -26,7 +26,7 @@ schema_occurrence <- c(
   source_interpreted_name = "character",
   concept_id           = "character", # most specific concept; NA if unmatched
   match_type           = "character", # exact | synonym | autonym | fuzzy | override |
-                                      # curator | excluded | hybrid_formula |
+                                      # curator | excluded | hybrid_formula | uncertain_id |
                                       # unplaced | ambiguous | unmatched
   match_score          = "numeric",
   latitude             = "numeric",
@@ -60,6 +60,7 @@ fate_codes <- list(
     unresolved_name   = "verbatim name is unmatched, ambiguous or unplaced in the taxonomy index",
     excluded_name     = "name is explicitly excluded in the index",
     hybrid            = "name is a hybrid formula; not counted toward either parent",
+    uncertain_identification = "name carries aff. or cf.; the identification is not confirmed",
     absent_record     = "source marks the record as an absence",
     fossil            = "fossil specimen",
     not_wild          = "source marks the material as cultivated, bred or improved",

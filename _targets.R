@@ -2,16 +2,16 @@
 #
 #   SDM_GAP_RUN=config/test_californica.yml Rscript -e 'targets::tar_make(occurrence_file)'
 #       preprocessing only: builds and writes the occurrence table
-#   targets::tar_make()
-#       full run (the per-taxon stage is not implemented yet)
+#   SDM_GAP_RUN=config/test_californica.yml Rscript -e 'targets::tar_make()'
+#       full run: occurrence table, then model and gap scores per taxon
 
 library(targets)
 
 tar_source("R")
-tar_option_set(
-  seed = NULL,   # seeds are derived from cfg$seed and the concept id
-  error = "null" # one taxon failing does not stop the others
-)
+# Seeds are derived from cfg$seed and the concept id, not from targets.
+# run_taxon() catches its own errors, so one taxon failing does not stop the
+# others; any other error stops the pipeline.
+tar_option_set(seed = NULL)
 
 run_file <- Sys.getenv("SDM_GAP_RUN", "config/default.yml")
 
@@ -32,7 +32,8 @@ list(
   tar_target(overrides, {overrides_file; read_overrides(project)}, error = "stop"),
   tar_target(taxonomy, build_taxonomy_index(draft, overrides), error = "stop"),
   tar_target(index, validate_taxonomy_index(taxonomy$index), error = "stop"),
-  tar_target(native_range, {manifest_file; native_range_draft(project, index)}, error = "stop"),
+  tar_target(range_table, {manifest_file; expected_range(project, index)}, error = "stop",
+             cue = tar_cue(mode = "always")),
 
   # ---- preprocessing: one occurrence table ----------------------------
   tar_target(src_gbif, {manifest_file; ingest_gbif(project$sources$gbif$input_id,
@@ -71,7 +72,7 @@ list(
       occurrence_table,
       reports = list(taxonomy_index = index,
                      record_counts = record_counts(occurrence_table, index),
-                     native_range_draft = native_range,
+                     expected_range = range_table,
                      unmatched_names = unmatched_names,
                      concepts_without_records = empty_concepts,
                      fate_summary = fate_summary(occurrence_table),
@@ -94,24 +95,19 @@ list(
     format = "file", error = "stop"
   ),
 
-  # ---- per-taxon run (not implemented yet) ----------------------------
-  tar_target(concept_records,
-             apply_rollup(occurrence_table, index, cfg$taxonomy$rollup)),
-  tar_target(concepts, unique(index$concept_id[index$model & index$relationship == "accepted"])),
+  # ---- per-taxon run -------------------------------------------------
+  tar_target(protected_file, {manifest_file; protected_area_raster(project)},
+             format = "file", error = "stop"),
+  tar_target(concepts, unique(index$concept_id[index$model & index$relationship == "accepted"]),
+             error = "stop"),
   tar_target(
     taxon_result,
-    run_taxon(concepts, concept_records, occurrence_table, project, cfg),
-    pattern = map(concepts),
-    iteration = "list"
+    {manifest_file; protected_file
+     run_taxon(concepts, occurrence_table, index, project, cfg, protected_file)},
+    pattern = map(concepts), iteration = "list", error = "stop"
   ),
 
   # ---- run outputs ----------------------------------------------------
-  tar_target(metrics, dplyr::bind_rows(lapply(taxon_result, `[[`, "metrics"))),
-  tar_target(run_written, write_run(cfg$run_id, cfg, metrics,
-                                    record_fates = NULL, failures = NULL))
+  tar_target(run_metrics, write_run(cfg, project, taxon_result, occurrence_file),
+             format = "file", error = "stop")
 )
-
-# run_taxon() will compose, for one concept: apply_extent -> thin_points ->
-# natural_area -> background_points -> model_data -> select_variables ->
-# fit_sdm -> project_sdm -> assess_validity -> buffer_distribution ->
-# choose_distribution -> gap_scores -> metrics_long -> write_taxon_outputs.

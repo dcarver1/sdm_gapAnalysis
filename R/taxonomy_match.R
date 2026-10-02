@@ -17,14 +17,15 @@ resolve_homonym <- function(candidates, authorship) {
 #' preferring the accepted name. A record is assigned to its most specific
 #' concept; roll-up to a parent is a run decision (see `apply_rollup()`). The
 #' source's own interpreted name is never used for matching. Names qualified
-#' by `aff.` or `cf.` match only if the index holds that exact name. A
+#' by `aff.` or `cf.` are flagged `uncertain_identification` and counted
+#' toward no concept (unless the index holds that exact name). A
 #' hybrid formula (`A × B`) the index does not hold is flagged `hybrid` and
 #' counts toward neither parent; a named hybrid (`Vitis × champinii`) is an
 #' ordinary concept.
 #'
 #' `match_type`: `exact` (an accepted name), `synonym`, `autonym` (an autonym
 #' the reference does not list, assigned to its species), `fuzzy`, `override`
-#' (assigned by an override row), `excluded`, `hybrid_formula`, `unplaced` (in the reference
+#' (assigned by an override row), `excluded`, `hybrid_formula`, `uncertain_id`, `unplaced` (in the reference
 #' without an accepted name), `ambiguous` (unresolved homonym), `unmatched`.
 #'
 #' @param records Combined source records.
@@ -54,6 +55,10 @@ match_taxonomy <- function(records, index, fuzzy_threshold = 0.9) {
     if (!target %in% unique_names) {
       if (keys$name_qualifier[i] %in% "hybrid_formula") {
         result$match_type <- "hybrid_formula"
+        return(result)
+      }
+      if (keys$name_qualifier[i] %in% c("aff", "cf")) {
+        result$match_type <- "uncertain_id"
         return(result)
       }
       plain <- is.na(keys$name_qualifier[i]) || keys$name_qualifier[i] == "cultivar"
@@ -93,7 +98,8 @@ match_taxonomy <- function(records, index, fuzzy_threshold = 0.9) {
   records <- add_flag(records, records$match_type %in% c("unmatched", "ambiguous", "unplaced"),
                       "unresolved_name")
   records <- add_flag(records, records$match_type == "excluded", "excluded_name")
-  add_flag(records, records$match_type == "hybrid_formula", "hybrid")
+  records <- add_flag(records, records$match_type == "hybrid_formula", "hybrid")
+  add_flag(records, records$match_type == "uncertain_id", "uncertain_identification")
 }
 
 #' Names in the data that the index did not capture

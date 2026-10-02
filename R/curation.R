@@ -158,7 +158,7 @@ remove_flags <- function(flags, codes) {
 }
 
 curator_flags <- c("curator_removed", "curator_restored", "curator_reassigned")
-name_flags <- c("unresolved_name", "excluded_name", "hybrid")
+name_flags <- c("unresolved_name", "excluded_name", "hybrid", "uncertain_identification")
 
 #' @describeIn curation Apply the decisions in force to matched records.
 #'   Run after name matching and before the quality flags, so a reassigned

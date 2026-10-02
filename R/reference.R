@@ -116,28 +116,69 @@ reference_wcvp_distribution <- function(genus, input_id) {
   )
 }
 
-#' Draft native-range table for a project's modelled concepts
+expected_range_file <- function(project) file.path(project$dir, "expected_range.csv")
+
+#' Expected range of a project's modelled concepts
 #'
-#' A starting point for a study-extent table, not a rule: nothing in the
-#' pipeline acts on it yet. `include` is `TRUE` where the checklist records
-#' the taxon as native, extant and not doubtful. To refine it, copy it to the
-#' project folder and edit `include`, or add rows.
-#' @return Data frame, or zero rows when the project has no WCVP copy.
-native_range_draft <- function(project, index) {
-  manifest <- read_manifest()
-  wcvp <- manifest$input_id[manifest$source == "wcvp"]
-  if (!length(wcvp)) {
-    return(data.frame(concept_id = character(0), concept_name = character(0),
-                      area_code = character(0), area = character(0), include = logical(0)))
+#' The regions each taxon is expected in. If the project has an
+#' `expected_range.csv`, that is the table: the curated version. Otherwise it
+#' is drafted from the Kew checklist's distributions, with `include` set
+#' where the checklist records the taxon as native, extant and not doubtful.
+#' A modelled concept the table says nothing about gets one row with no area
+#' and `origin = "missing"`: its range is for the user to supply.
+#'
+#' Nothing in the pipeline acts on the table yet; modelling is bounded by the
+#' ecoregions a taxon's points fall in.
+#'
+#' @return Data frame: concept_id, concept_name, continent, region,
+#'   area_code, area, include, origin (`project`, `wcvp <version>`, `missing`).
+expected_range <- function(project, index) {
+  concepts <- unique(index[index$model & index$relationship == "accepted",
+                           c("concept_id", "concept_name")])
+  columns <- c("concept_id", "concept_name", "continent", "region", "area_code", "area",
+               "include", "origin")
+  if (file.exists(expected_range_file(project))) {
+    table <- utils::read.csv(expected_range_file(project), na.strings = "", encoding = "UTF-8")
+    table$origin <- "project"
+  } else {
+    manifest <- read_manifest()
+    wcvp <- manifest[manifest$source == "wcvp", ]
+    if (nrow(wcvp)) {
+      at <- if (project$taxonomy$reference == "wcvp") {
+        match(project$taxonomy$input_id, wcvp$input_id)
+      } else nrow(wcvp)
+      table <- reference_wcvp_distribution(project$genus, wcvp$input_id[at])
+      table$include <- !table$introduced & !table$extinct & !table$location_doubtful
+      table$origin <- paste("wcvp", wcvp$version[at])
+    } else {
+      table <- as.data.frame(stats::setNames(rep(list(character(0)), length(columns)), columns))
+    }
   }
-  input_id <- if (project$taxonomy$reference == "wcvp") project$taxonomy$input_id else wcvp[length(wcvp)]
-  dist <- reference_wcvp_distribution(project$genus, input_id)
-  dist <- dist[dist$concept_id %in% index$concept_id[index$model], ]
-  dist$include <- !dist$introduced & !dist$extinct & !dist$location_doubtful
-  dist$source <- paste0("wcvp ", manifest$version[manifest$input_id == input_id])
-  dist <- dist[order(dist$concept_id, dist$area), ]
-  rownames(dist) <- NULL
-  dist
+  for (col in setdiff(columns, names(table))) table[[col]] <- NA
+  table <- table[table$concept_id %in% concepts$concept_id, columns]
+  missing <- concepts[!concepts$concept_id %in% table$concept_id, ]
+  if (nrow(missing)) {
+    blank <- table[rep(NA_integer_, nrow(missing)), ]
+    blank$concept_id <- missing$concept_id
+    blank$concept_name <- missing$concept_name
+    blank$origin <- "missing"
+    table <- rbind(table, blank)
+  }
+  table <- table[order(table$concept_id, table$area), ]
+  rownames(table) <- NULL
+  table
+}
+
+#' Start a project's own expected-range table from the current one
+#'
+#' Writes `expected_range.csv` to the project folder for editing: set
+#' `include`, delete rows, or add rows for taxa the checklist does not cover.
+write_expected_range <- function(project, index) {
+  file <- expected_range_file(project)
+  if (file.exists(file)) stop("Already exists: ", file, call. = FALSE)
+  table <- expected_range(project, index)
+  readr::write_csv(table[setdiff(names(table), "origin")], file, na = "")
+  file
 }
 
 #' Dispatch on the project's reference choice

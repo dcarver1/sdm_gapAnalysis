@@ -8,18 +8,18 @@ test_that("names match by exact, synonym, authorship, autonym and fuzzy rules", 
   m <- match_taxonomy(r, test_index())
   expect_equal(nrow(m), nrow(r))
   expect_equal(m$match_type, c("exact", "exact", "synonym", "synonym", "autonym", "fuzzy",
-                               "unmatched", "hybrid_formula", "unplaced", "unmatched", "exact"))
+                               "uncertain_id", "hybrid_formula", "unplaced", "unmatched", "exact"))
   expect_equal(m$concept_id, c(
     "vitis_californica", "vitis_californica", "vitis_arizonica", "vitis_arizonica",
     "vitis_aestivalis", "vitis_californica", NA, NA, NA, NA, "vitis_californica"
   ))
-  expect_equal(is.na(m$flags), !m$match_type %in% c("unmatched", "unplaced", "hybrid_formula"))
-  expect_equal(m$flags[8], "hybrid")
+  expect_equal(is.na(m$flags),
+               !m$match_type %in% c("unmatched", "unplaced", "hybrid_formula", "uncertain_id"))
+  expect_equal(m$flags[7:8], c("uncertain_identification", "hybrid"))
 
   report <- report_unmatched_names(m, test_index())
+  # rule-based exclusions (hybrid, aff./cf.) are decided, so not listed for review
   expect_setequal(report$verbatim_name, r$verbatim_name[m$match_type %in% c("unmatched", "unplaced")])
-  expect_match(report$nearest_index_names[report$verbatim_name == "Vitis aff. californica"],
-               "Vitis californica")
 })
 
 test_that("a homonym with no accepted candidate and no author is ambiguous", {

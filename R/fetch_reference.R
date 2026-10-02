@@ -59,16 +59,139 @@ fetch_countries <- function(
 
 #' Download the terrestrial ecoregions layer
 #'
-#' The Nature Conservancy ecoregions as published for the `GapAnalysis`
-#' package on Harvard Dataverse (doi:10.7910/DVN/WTLNRG), so both use the same
-#' layer.
+#' RESOLVE Ecoregions 2017 (Dinerstein et al. 2017, BioScience 67:534), the
+#' current revision of the WWF terrestrial ecoregions; 846 ecoregions, global,
+#' CC-BY 4.0. The ecoregion id field is `ECO_ID`.
 #' @return The manifest row.
-fetch_ecoregions <- function(file_id = "11514933", version = "2.0") {
+fetch_ecoregions <- function(
+    url = "https://storage.googleapis.com/teow2016/Ecoregions2017.zip",
+    version = "2017") {
   fetch_url(
-    paste0("https://dataverse.harvard.edu/api/access/datafile/", file_id),
-    file = file.path("inputs", "vector", "ecoregions", paste0("tnc_terr_ecoregions_", version, ".gpkg")),
-    input_id = paste0("tnc_ecoregions_", version), kind = "vector", source = "tnc_ecoregions",
-    version = version, doi = "10.7910/DVN/WTLNRG", retrieved_by = "fetch_ecoregions"
+    url,
+    file = file.path("inputs", "vector", "ecoregions", paste0("resolve_ecoregions_", version, ".zip")),
+    input_id = paste0("resolve_ecoregions_", version), kind = "vector",
+    source = "resolve_ecoregions", version = version, doi = "10.1093/biosci/bix014",
+    retrieved_by = "fetch_ecoregions"
+  )
+}
+
+# The project's region as a terra extent; every regional layer is cut to it.
+project_extent <- function(project) {
+  e <- unlist(project$region$extent)
+  if (length(e) != 4) {
+    stop("Set region$extent in project.yml as [xmin, xmax, ymin, ymax].", call. = FALSE)
+  }
+  terra::ext(e)
+}
+
+#' Download WorldClim predictors for the project's region
+#'
+#' WorldClim 2.1 (Fick & Hijmans 2017): the 19 bioclimatic variables, annual
+#' means of solar radiation, vapour pressure and wind speed, elevation, and
+#' slope and aspect derived from elevation. The global files are downloaded
+#' to the temporary folder, cut to `region$extent`, and only the regional
+#' stack is kept and registered.
+#'
+#' @param project Project list; needs `region$extent`.
+#' @param res Resolution in arc-minutes: 10, 5, 2.5 (about 5 km) or 0.5
+#'   (about 1 km; the global files are about 12 GB).
+#' @return The manifest row.
+fetch_worldclim <- function(project, res = 2.5,
+                            base = "https://geodata.ucdavis.edu/climate/worldclim/2_1/base") {
+  extent <- project_extent(project)
+  label <- if (res == 0.5) "30s" else paste0(res, "m")
+  old <- options(timeout = 7200)
+  on.exit(options(old))
+  layers <- function(var) {
+    zip <- file.path(tempdir(), paste0("wc2.1_", label, "_", var, ".zip"))
+    if (!file.exists(zip)) {
+      utils::download.file(paste0(base, "/", basename(zip)), zip, mode = "wb", quiet = TRUE)
+    }
+    files <- utils::unzip(zip, list = TRUE)$Name
+    files <- files[grepl("\\.tif$", files)]
+    if (length(files) > 1) {
+      files <- files[order(as.integer(sub(".*_(\\d+)\\.tif$", "\\1", files)))]
+    }
+    terra::crop(terra::rast(paste0("/vsizip/", zip, "/", files)), extent)
+  }
+  bio <- layers("bio")
+  names(bio) <- paste0("bio_", seq_len(terra::nlyr(bio)))
+  monthly <- lapply(c("srad", "vapr", "wind"), function(var) terra::mean(layers(var)))
+  elevation <- layers("elev")
+  terrain <- terra::terrain(elevation, c("slope", "aspect"), unit = "radians")
+  # aspect is circular, so it enters as its north-south and east-west parts
+  stack <- c(bio, terra::rast(monthly), elevation,
+             terrain[["slope"]] * 180 / pi, cos(terrain[["aspect"]]), sin(terrain[["aspect"]]))
+  names(stack) <- c(names(bio), "srad", "vapr", "wind", "elevation", "slope",
+                    "aspect_ns", "aspect_ew")
+
+  file <- file.path("inputs", "raster", "worldclim",
+                    paste0(project$name, "_wc2.1_", label, ".tif"))
+  dir.create(dirname(file.path(data_root(), file)), recursive = TRUE, showWarnings = FALSE)
+  # elevation is stored as integers; without an explicit type the whole
+  # stack is written as integers and the decimals are lost
+  terra::writeRaster(stack, file.path(data_root(), file), overwrite = FALSE,
+                     datatype = "FLT4S", gdal = c("COMPRESS=DEFLATE", "PREDICTOR=3"))
+  manifest_add(
+    file = file, input_id = paste0("worldclim_2.1_", label, "_", project$name), kind = "raster",
+    source = "worldclim", version = "2.1", doi = "10.1002/joc.5086",
+    retrieved_by = "fetch_worldclim",
+    query = jsonlite::toJSON(list(res_arcmin = res, extent = as.vector(extent)), auto_unbox = TRUE),
+    notes = paste0(terra::nlyr(stack), " layers cut from ", base)
+  )
+}
+
+#' Download protected areas for the project's region
+#'
+#' Polygons from the World Database on Protected Areas, queried from
+#' UNEP-WCMC's live web service for `region$extent`, so the result is the
+#' database as of the retrieval date. Kept: status Designated, Inscribed or
+#' Established, and realm Terrestrial or Coastal. Sites the database holds
+#' only as points are not included.
+#' @return The manifest row.
+fetch_protected_areas <- function(
+    project,
+    service = paste0("https://data-gis.unep-wcmc.org/server/rest/services/ProtectedSites/",
+                     "The_World_Database_of_Protected_Areas/FeatureServer/1/query"),
+    where = paste("status IN ('Designated','Inscribed','Established')",
+                  "AND realm IN ('Terrestrial','Coastal')"),
+    page_size = 500) {
+  extent <- as.vector(project_extent(project))
+  fields <- "site_id,site_pid,name_eng,desig_eng,desig_type,iucn_cat,realm,status,status_yr,iso3,gis_area"
+  query <- list(
+    where = where, geometry = paste(extent[c(1, 3, 2, 4)], collapse = ","),
+    geometryType = "esriGeometryEnvelope", inSR = 4326,
+    spatialRel = "esriSpatialRelIntersects", outFields = fields, outSR = 4326,
+    orderByFields = "objectid", resultRecordCount = page_size, f = "geojson"
+  )
+  pages <- list()
+  offset <- 0
+  repeat {
+    tmp <- tempfile(fileext = ".geojson")
+    response <- httr2::request(service) |>
+      httr2::req_body_form(!!!query, resultOffset = offset) |>
+      httr2::req_retry(max_tries = 4) |>
+      httr2::req_timeout(600) |>
+      httr2::req_perform(path = tmp)
+    page <- sf::st_read(tmp, quiet = TRUE)
+    unlink(tmp)
+    if (!nrow(page)) break
+    pages[[length(pages) + 1]] <- page
+    offset <- offset + nrow(page)
+    if (nrow(page) < page_size) break
+  }
+  if (!length(pages)) stop("The WDPA service returned no polygons for the region.", call. = FALSE)
+  polygons <- do.call(rbind, pages)
+
+  date <- format(Sys.Date(), "%Y%m%d")
+  file <- file.path("inputs", "vector", "wdpa", paste0(project$name, "_wdpa_", date, ".gpkg"))
+  dir.create(dirname(file.path(data_root(), file)), recursive = TRUE, showWarnings = FALSE)
+  sf::st_write(polygons, file.path(data_root(), file), quiet = TRUE)
+  manifest_add(
+    file = file, input_id = paste0("wdpa_", project$name, "_", date), kind = "vector",
+    source = "wdpa", version = date, retrieved_by = "fetch_protected_areas",
+    query = jsonlite::toJSON(list(where = where, extent = extent), auto_unbox = TRUE),
+    notes = paste(nrow(polygons), "polygons from the UNEP-WCMC WDPA feature service")
   )
 }
 

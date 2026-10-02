@@ -104,25 +104,75 @@ read-only reference).
     the taxon are uncounted (`uncounted_fates` in `R/metrics.R`).
     `record_counts.csv` reports both sets per taxon.
 27. **Bounding feature for modelling stays the ecoregions** a taxon's points
-    fall in (user decision). A native-range table drafted from the Kew
-    checklist is written as `native_range_draft.csv` for later refinement;
-    nothing acts on it.
+    fall in (user decision). The expected range of each taxon is prefilled
+    from the Kew checklist's distributions where it has them; otherwise it is
+    for the user to supply, in `projects/<name>/expected_range.csv`
+    (`write_expected_range()` starts that file). The table in force is
+    written as `expected_range.csv`; nothing acts on it yet.
 28. **What goes to git**: code, configs, `project.yml`, `overrides.csv`,
-    `curation.csv`, the manifest. Not in git: all data, the taxonomy index
-    (written beside each occurrence table instead of as a project snapshot),
-    and `reviewed.csv`.
-29. **Ecoregions come from the GapAnalysis Dataverse copy**
-    (doi:10.7910/DVN/WTLNRG) via `fetch_ecoregions()`.
+    `curation.csv`, `expected_range.csv`, the manifest. Not in git: all data,
+    the taxonomy index (written beside each occurrence table), and
+    `reviewed.csv`.
+29. **Spatial layers are fetched for the project's region**
+    (`region$extent` in `project.yml`; user decision):
+    - ecoregions: RESOLVE Ecoregions 2017, global, one feature per `ECO_ID`
+      (replaces the TNC layer GapAnalysis distributes; user decision);
+    - climate: WorldClim 2.1 cut to the region, 26 predictors as in the old
+      repo; the template uses 2.5 arc-minutes (about 5 km);
+    - protected areas: WDPA polygons queried from UNEP-WCMC's web service
+      for the region, status Designated/Inscribed/Established and realm
+      Terrestrial/Coastal, dated by retrieval.
+30. **`aff.` and `cf.` names are flagged `uncertain_identification`** and
+    counted toward no taxon (user decision).
+
+31. **Modelling and gap stage** (ported from the old repo, `terra` only):
+    - model points: counted records with usable coordinates inside the
+      project region; the rest get a run fate (`not_spatial`,
+      `outside_region`, `thinned`);
+    - natural area: the ecoregions holding at least one model point, cut to
+      the region; the model is fitted and projected there;
+    - background: one random point per km2 of natural area, up to 10,000;
+    - variable selection: VSURF thresholding, then correlation pruning
+      (|r| > 0.7; top five only, as published, unless `corr_pruning.full`);
+    - maxnet with folds and feature classes set by the number of presences
+      (3 / 6 / 10 folds), training presences added to the background;
+    - distribution: median of the fold projections above the mean fold
+      threshold, as 1 / NA;
+    - validity: mean test AUC > 0.7, SD of test AUC < 0.15, ASD15 <= 10 %;
+    - fewer than 8 model points: 50 km buffer round the points instead;
+    - scores: every one computed by `GapAnalysis`; SRSex from all counted
+      records, the rest from the model points.
+32. **Departures from the old code in that port**:
+    - ASD15 is a percentage. The old code compared a proportion (0-1) with
+      10, so that condition could never fail.
+    - The threshold tie-break is deterministic (the old code sampled one
+      candidate at random).
+    - Folds are redrawn only when one lacks presences; the old code retried
+      the whole fit up to ten times.
+    - The null-model AUC (nAUC, cAUC) is not computed: it was reported but
+      never used, and needs the `dismo`/`raster` packages.
+    - Variable selection indexes predictors by name (the old code's column
+      offsets were off by one).
+    - Protected areas are rasterised from current WDPA polygons on the
+      predictor grid, cell-centre rule.
+33. **Repeatability**: a taxon's seed is derived from the run seed and its
+    concept id. Two runs of californica gave identical thresholds, gap
+    scores and classes; only the mean and SD of test AUC differed, in the
+    sixth significant figure.
 
 ## Open
 
-- **Climate and protected-area layers by download**: sources and resolution
-  to be chosen (see the session notes of 2026-10-02); 86 GB free on the NAS.
+- **HTML report per taxon and per run**: not built yet.
+- **Thinning and full correlation pruning** are implemented as switches, off
+  by default; not yet evaluated in this repo.
 
+- **Model resolution**: the template uses about 5 km; production
+  resolution (1 km in the old repo) and the data location are undecided.
+- **WDPA sites held only as points** are not fetched.
 - **Curation app at scale**: untested beyond 2,610 points; the largest taxa
   (about 22,000) may need WebGL rendering.
 
-- **`aff.` / `cf.` records** are unresolved; cultivars count toward the species.
+- **Cultivar-named records** count toward the species.
 - **Herbarium duplicates within GBIF** (one collection held by several
   herbaria) are not detected.
 - **GBIF's country code is derived from the coordinates**, so the

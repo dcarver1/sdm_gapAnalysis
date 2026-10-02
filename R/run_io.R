@@ -5,30 +5,177 @@
 #' ```
 #' runs/<run_id>/
 #'   run.yml                resolved config, as used
-#'   provenance.yml         git commit, package versions, occurrence-table
-#'                          version, taxonomy snapshot, manifest ids + checksums
+#'   provenance.yml         code commit, occurrence table, inputs + checksums
 #'   metrics.csv            long metrics table, all taxa
-#'   record_fates.csv       run-level fates (outside_extent, thinned) per record
+#'   record_fates.csv       how each record of each taxon was used
 #'   failures.csv           taxa that errored, with the message
-#'   taxa/<concept_id>/     rasters, natural area, model objects, report
+#'   taxa/<concept_id>/     rasters, natural area, evaluation, gap layers
 #' ```
 #' @name run_io
 NULL
 
-#' @describeIn run_io Write one taxon's outputs to a temporary folder and
-#'   rename into place only when complete, so a folder is never part-written
-#'   or mixed between runs.
-write_taxon_outputs <- function(run_id, concept_id, outputs) {
-  not_implemented()
+run_dir <- function(run_id) file.path(data_root(), "runs", run_id)
+
+#' @describeIn run_io Model and score one taxon, writing its folder.
+#'
+#' The folder is built in a staging directory and renamed into place only
+#' when complete, so it is never part-written or mixed between runs. An error
+#' is caught and returned, so one taxon failing does not stop the others.
+#'
+#' @param concept_id Concept to run.
+#' @param occurrence Occurrence table.
+#' @param index Taxonomy index.
+#' @param project Project list.
+#' @param cfg Run config.
+#' @param protected_file Path from `protected_area_raster()`.
+#' @return List: `concept_id`, `status` (`ok` | `error`), `message`,
+#'   `metrics` (`schema_metrics` rows), `record_fates`.
+run_taxon <- function(concept_id, occurrence, index, project, cfg, protected_file) {
+  taxon <- index$concept_name[match(concept_id, index$concept_id)]
+  dir <- file.path(run_dir(cfg$run_id), "taxa", concept_id)
+  staging <- paste0(dir, ".writing")
+  unlink(staging, recursive = TRUE)
+  dir.create(staging, recursive = TRUE)
+  result <- tryCatch(
+    run_taxon_steps(concept_id, taxon, occurrence, index, project, cfg, protected_file, staging),
+    error = function(e) list(status = "error", message = conditionMessage(e))
+  )
+  if (result$status == "error") {
+    unlink(staging, recursive = TRUE)
+    return(list(concept_id = concept_id, status = "error", message = result$message,
+                metrics = NULL, record_fates = NULL))
+  }
+  unlink(dir, recursive = TRUE)
+  file.rename(staging, dir)
+  result$concept_id <- concept_id
+  result
 }
 
-#' @describeIn run_io Write the run-level files. Refuses to write into an
-#'   existing run id whose config differs.
-write_run <- function(run_id, cfg, metrics, record_fates, failures) {
-  not_implemented()
+run_taxon_steps <- function(concept_id, taxon, occurrence, index, project, cfg,
+                            protected_file, dir) {
+  seed <- taxon_seed(cfg$seed, concept_id)
+  predictors <- terra::rast(input_path(project$layers$predictors))
+  ecoregions <- read_vector(project$layers$ecoregions)
+  protected <- terra::rast(protected_file)
+  extent <- project_extent(project)
+  id_column <- cfg$gap$ecoregion_id
+
+  records <- record_sets(concept_records(occurrence, index, concept_id, cfg$taxonomy$rollup))
+  records <- run_fates(records, extent, cfg$model$thin, seed)
+  counted <- records[records$counted, ]
+  points <- records[records$run_fate == "model", ]
+  count_rows <- data.frame(
+    metric = c("records_counted", "records_G", "records_H", "records_rolled_up",
+               "model_points", "model_points_G", "model_points_H"),
+    value = c(nrow(counted), sum(counted$type == "G"), sum(counted$type == "H"),
+              sum(!counted$direct), nrow(points), sum(points$type == "G"),
+              sum(points$type == "H")),
+    class = NA_character_
+  )
+  finish <- function(method, rows, message = "") {
+    metrics <- cbind(run_id = cfg$run_id, concept_id = concept_id, taxon = taxon,
+                     method = method, rbind(count_rows, rows))
+    readr::write_csv(metrics, file.path(dir, "metrics.csv"), na = "")
+    fates <- cbind(run_id = cfg$run_id, records[c("record_id", "concept_id", "type", "fate")],
+                   modelled_as = concept_id, records[c("direct", "counted", "run_fate")])
+    readr::write_csv(fates, file.path(dir, "record_fates.csv"), na = "")
+    list(status = "ok", message = message, metrics = metrics, record_fates = fates)
+  }
+  if (!nrow(points)) {
+    srs <- GapAnalysis::SRSex(taxon, as_gapanalysis_occurrences(counted, taxon))
+    return(finish("none", data.frame(metric = "SRSex", value = srs$`SRS exsitu`,
+                                     class = NA_character_),
+                  "no points with usable coordinates in the region"))
+  }
+
+  point_vect <- terra::vect(points, geom = c("longitude", "latitude"), crs = "EPSG:4326")
+  area <- natural_area(point_vect, ecoregions, id_column, extent)
+  terra::writeVector(area, file.path(dir, "natural_area.gpkg"), overwrite = TRUE)
+
+  model_rows <- NULL
+  method <- "buffer"
+  reason <- "fewer points than model$min_points"
+  if (nrow(points) >= cfg$model$min_points) {
+    data <- model_data(points, background_points(area, cfg$model$background_max, seed), predictors)
+    selection <- select_variables(data, names(predictors), cfg, seed)
+    fit <- fit_sdm(data, selection$variables, cfg, seed)
+    projection <- project_sdm(fit, predictors, area, dir)
+    validity <- assess_validity(fit$evaluation, projection$asd15, cfg)
+    readr::write_csv(selection$table, file.path(dir, "variables.csv"))
+    readr::write_csv(fit$evaluation, file.path(dir, "evaluation.csv"))
+    readr::write_csv(validity, file.path(dir, "validity.csv"))
+    model_rows <- data.frame(
+      metric = c("presences_in_model", "background_points", "variables_selected", "folds",
+                 "threshold", "mean_test_auc", "sd_test_auc", "asd15", "model_valid"),
+      value = c(sum(data$presence == 1), sum(data$presence == 0), length(selection$variables),
+                nrow(fit$evaluation), projection$threshold, validity$mean_test_auc,
+                validity$sd_test_auc, validity$asd15, as.numeric(validity$valid)),
+      class = NA_character_
+    )
+    method <- "sdm"
+    reason <- validity$reason
+    if (!validity$valid && identical(cfg$model$validity$on_fail, "buffer")) {
+      method <- "buffer"
+      reason <- paste("model not valid:", validity$reason)
+    }
+  }
+  distribution_file <- file.path(dir, "distribution.tif")
+  if (method == "buffer") {
+    buffer_distribution(point_vect, area, predictors[[1]], cfg$model$buffer_km, distribution_file)
+  }
+  distribution <- terra::rast(distribution_file)
+  if (is.na(terra::global(distribution, "max", na.rm = TRUE)[[1]])) {
+    stop("The distribution map is empty.", call. = FALSE)
+  }
+
+  gap <- gap_scores(taxon, counted, points, distribution, ecoregions, protected, cfg)
+  if (!is.character(gap$g_buffer$data)) {
+    terra::writeVector(gap$g_buffer$data, file.path(dir, "g_buffer.gpkg"), overwrite = TRUE)
+  }
+  terra::writeRaster(gap$grs_ex$gGaps, file.path(dir, "grs_ex_gaps.tif"), overwrite = TRUE,
+                     gdal = "COMPRESS=DEFLATE")
+  terra::writeRaster(gap$grs_in$protectAreaMask, file.path(dir, "protected_in_distribution.tif"),
+                     overwrite = TRUE, gdal = "COMPRESS=DEFLATE")
+  finish(method, rbind(model_rows, gap_metrics(gap)), reason)
 }
 
 #' @describeIn run_io Collect what identifies the inputs and code of a run.
-run_provenance <- function(cfg, project) {
-  not_implemented()
+run_provenance <- function(cfg, project, occurrence_file) {
+  manifest <- read_manifest()
+  inputs <- manifest[manifest$input_id %in% unlist(project$layers), ]
+  list(
+    run_id = cfg$run_id, project = project$name,
+    created = format(Sys.time(), "%Y-%m-%d %H:%M:%S %Z"),
+    code_commit = tryCatch(system2("git", c("rev-parse", "HEAD"), stdout = TRUE, stderr = FALSE),
+                           error = function(e) NA_character_, warning = function(w) NA_character_),
+    occurrence_table = occurrence_file,
+    occurrence_sha256 = digest::digest(occurrence_file, algo = "sha256", file = TRUE),
+    layers = lapply(seq_len(nrow(inputs)), function(i) {
+      as.list(inputs[i, c("input_id", "sha256", "version")])
+    }),
+    packages = vapply(c("GapAnalysis", "maxnet", "VSURF", "terra", "CoordinateCleaner"),
+                      function(p) as.character(utils::packageVersion(p)), character(1)) |> as.list()
+  )
+}
+
+#' @describeIn run_io Write the run-level files from the per-taxon results.
+#' @param results List of `run_taxon()` results.
+#' @return Path of the run's metrics table.
+write_run <- function(cfg, project, results, occurrence_file) {
+  dir <- run_dir(cfg$run_id)
+  dir.create(dir, recursive = TRUE, showWarnings = FALSE)
+  ok <- vapply(results, function(r) identical(r$status, "ok"), logical(1))
+  bind <- function(name) do.call(rbind, lapply(results[ok], `[[`, name))
+  metrics <- bind("metrics")
+  if (!is.null(metrics)) validate_schema(metrics, schema_metrics, "metrics table")
+  readr::write_csv(if (is.null(metrics)) data.frame() else metrics, file.path(dir, "metrics.csv"), na = "")
+  fates <- bind("record_fates")
+  readr::write_csv(if (is.null(fates)) data.frame() else fates, file.path(dir, "record_fates.csv"), na = "")
+  readr::write_csv(data.frame(
+    concept_id = vapply(results[!ok], function(r) r$concept_id, character(1)),
+    message = vapply(results[!ok], function(r) r$message, character(1))
+  ), file.path(dir, "failures.csv"))
+  yaml::write_yaml(cfg, file.path(dir, "run.yml"))
+  yaml::write_yaml(run_provenance(cfg, project, occurrence_file), file.path(dir, "provenance.yml"))
+  file.path(dir, "metrics.csv")
 }

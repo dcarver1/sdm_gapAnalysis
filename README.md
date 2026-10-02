@@ -6,12 +6,10 @@ crop wild relatives. Genus-agnostic; *Vitis* is the first project.
 A repository of sourced functions, not a package: start a new modelling
 project by adding a folder under `projects/`.
 
-**Status.** Acquisition and preprocessing work end to end on the test
-project `projects/vitis_californica`: fetch, ingest, taxonomy index (WCVP),
-name matching, quality flags (coordinate tests from `CoordinateCleaner`),
-de-duplication, versioned occurrence table.
-The per-taxon modelling and gap-analysis stage, and the World Flora Online
-reference, are documented stubs (`not_implemented()`).
+**Status.** The whole workflow runs end to end on the test project
+`projects/vitis_californica` at about 5 km: fetch, ingest, taxonomy, quality
+flags, curator review, maxnet model and `GapAnalysis` scores. Not built yet:
+the World Flora Online reference, HTML reports, and testing at genus scale.
 
 ## How the pieces fit
 
@@ -55,9 +53,9 @@ R/
   curation.R          curator decision log and how it is applied
   curation_app.R      Shiny map for reviewing a taxon's points
   qc.R                coordinate checks and de-duplication (flags, never drops)
-  extent.R            study extent, variety roll-up, thinning (run decisions)
-  model.R             natural area, variables, SDM, buffer; terra only
+  model.R             natural area, background, variable selection, maxnet, projection
   gap.R               calls GapAnalysis; no scoring code lives here
+  extent.R            a concept's records for a run: roll-up, region, thinning
   metrics.R           long metrics table, record sets per metric, run comparison
   run_io.R            atomic run folders
 _targets.R            wiring only
@@ -84,7 +82,9 @@ fetch_gbif(project)      # requests a GBIF download, records key + DOI
 fetch_genesys(project)   # needs a Genesys login; see R/fetch_genesys.R
 fetch_wcvp()             # current Kew checklist
 fetch_countries()        # Natural Earth boundaries for the coordinate checks
-fetch_ecoregions()       # TNC ecoregions, the layer GapAnalysis uses
+fetch_ecoregions()       # RESOLVE Ecoregions 2017 (global)
+fetch_worldclim(project) # WorldClim 2.1 predictors cut to the project's region
+fetch_protected_areas(project)   # WDPA polygons for the region, from the live service
 manifest_verify()        # every input present and unchanged
 ```
 
@@ -105,13 +105,31 @@ writes `data/occurrence/<project>/<version>/`:
 | `fate_summary.csv` | record counts by source, type and fate |
 | `record_counts.csv` | per taxon: all records, G and H, and those with usable coordinates |
 | `taxonomy_index.csv` | the name-to-concept index the table was built with |
-| `native_range_draft.csv` | regions the Kew checklist records each taxon in; a draft, not applied |
+| `expected_range.csv` | expected regions per taxon: the project's table, else drafted from the Kew checklist |
 | `unmatched_names.csv` | names the index did not capture, with nearest candidates |
 | `concepts_without_records.csv` | modelled concepts with no usable records |
 | `flag_summary.csv` | counts of every flag, advisory included |
 | `overrides_applied.csv`, `overrides_stale.csv` | what each taxonomy decision changed |
 | `curation_applied.csv`, `curation_stale.csv` | curator decisions in force, and those matching no record |
 | `provenance.yml` | inputs with checksums, code commit |
+
+Full run (occurrence table, then model and scores per taxon):
+
+```sh
+SDM_GAP_RUN=config/test_californica.yml Rscript -e 'targets::tar_make()'
+```
+
+writes `data/runs/<run_id>/`:
+
+| File | Content |
+|---|---|
+| `metrics.csv` | one long table: taxon, method, metric, value, class |
+| `record_fates.csv` | how each record of each taxon was used |
+| `failures.csv` | taxa that errored, with the message |
+| `run.yml`, `provenance.yml` | the config as used; code commit, inputs and package versions |
+| `taxa/<concept_id>/` | distribution, model rasters, natural area, evaluation, selected variables, gap layers |
+
+`compare_runs()` joins two runs' metrics tables.
 
 To resolve a name, add a row to the project's `overrides.csv` (actions:
 `add`, `reassign`, `exclude`, `set_parent`, `set_model`) and rerun.

@@ -2,6 +2,7 @@
 # the concept at all. A record with missing or doubtful coordinates is still
 # a record of the taxon, so it is counted.
 uncounted_fates <- c("curator_removed", "unresolved_name", "excluded_name", "hybrid",
+                     "uncertain_identification",
                      "absent_record", "fossil", "not_wild", "duplicate")
 
 #' Which records feed which metric
@@ -46,19 +47,16 @@ record_counts <- function(occurrence, index) {
   out
 }
 
-#' One concept's results as rows of the long metrics table
-#'
-#' Includes the gap scores and classes, model evaluation values, the method
-#' used, and record counts (direct and rolled-up separately).
-#' @return Data frame matching `schema_metrics`.
-metrics_long <- function(run_id, concept_id, taxon, distribution, validity,
-                         gap, record_counts) {
-  not_implemented()
-}
-
 #' Compare two runs
-#' @param a,b Metrics tables.
-#' @return Joined table with difference and a class-changed flag.
+#'
+#' @param a,b Metrics tables (`metrics.csv` of two runs).
+#' @return One row per taxon and metric: both values, the difference, and
+#'   whether the class changed.
 compare_runs <- function(a, b) {
-  not_implemented()
+  keys <- c("concept_id", "taxon", "metric")
+  out <- merge(a[c(keys, "method", "value", "class")], b[c(keys, "method", "value", "class")],
+               by = keys, all = TRUE, suffixes = c("_a", "_b"))
+  out$difference <- out$value_b - out$value_a
+  out$class_changed <- !is.na(out$class_a) & !is.na(out$class_b) & out$class_a != out$class_b
+  out[order(out$concept_id, out$metric), ]
 }
