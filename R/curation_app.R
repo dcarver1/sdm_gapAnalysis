@@ -328,6 +328,7 @@ curation_app_server <- function(input, output, session) {
 curation_app <- function(root = getwd()) {
   root <- normalizePath(root)
   projects <- basename(list.dirs(file.path(root, "projects"), recursive = FALSE))
+  projects <- projects[!startsWith(projects, "_")]
   has_table <- dir.exists(file.path(root, Sys.getenv("SDM_GAP_DATA_ROOT", "data"),
                                     "occurrence", projects))
   projects <- c(projects[has_table], projects[!has_table])

@@ -15,7 +15,7 @@ resolve_homonym <- function(candidates, authorship) {
 #' Matches each record's parsed verbatim name against the index: exact first,
 #' then fuzzy above a threshold. Homonyms are settled by authorship, then by
 #' preferring the accepted name. A record is assigned to its most specific
-#' concept; roll-up to a parent is a run decision (see `apply_rollup()`). The
+#' concept; roll-up to a parent is a run decision (see `concept_records()`). The
 #' source's own interpreted name is never used for matching. Names qualified
 #' by `aff.` or `cf.` are flagged `uncertain_identification` and counted
 #' toward no concept (unless the index holds that exact name). A

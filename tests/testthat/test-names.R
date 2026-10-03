@@ -30,3 +30,11 @@ test_that("authors match on abbreviation, concept ids are stable slugs", {
   expect_equal(autonym_species(c("Vitis aestivalis var. aestivalis", "Vitis aestivalis var. bicolor")),
                c("Vitis aestivalis", NA))
 })
+
+test_that("upper-case infraspecific names and the author abbreviation f. parse correctly", {
+  p <- parse_name(c("VITIS AESTIVALIS VAR. BICOLOR DEAM", "VITIS CINEREA SSP. FLORIDANA",
+                    "Vitis foo Hook. f. ex Bar", "Vitis riparia f. praecox Fernald"))
+  expect_equal(p$parsed_name, c("Vitis aestivalis var. bicolor", "Vitis cinerea subsp. floridana",
+                                "Vitis foo", "Vitis riparia f. praecox"))
+  expect_equal(p$authorship, c("Deam", NA, "Hook. f. ex Bar", "Fernald"))
+})

@@ -61,7 +61,12 @@ test_that("a US Genesys accession duplicates its GRIN record; GRIN is primary", 
   expect_equal(flag_record_status(transform(r, biological_status = c(NA, "999", NA, NA)))$flags,
                c("not_wild", NA, NA, NA))
   expect_equal(is.na(q$duplicate_group), c(FALSE, FALSE, TRUE, TRUE))
-  expect_equal(flag_duplicates(r, priority = c("genesys", "grin"))$flags[1:2], c("duplicate", NA))
+  rules <- modifyList(default_record_rules, list(duplicate_priority = c("genesys", "grin")))
+  expect_equal(flag_duplicates(r, rules)$flags[1:2], c("duplicate", NA))
+  # "any": GRIN says not wild, Genesys says wild, so the Genesys record stands
+  # for the accession
+  any_rule <- modifyList(default_record_rules, list(duplicate_status_from = "any"))
+  expect_equal(flag_duplicates(flag_record_status(r), any_rule)$flags, c("not_wild;duplicate", NA, "not_wild", NA))
 })
 
 test_that("the occurrence table is written whole and not overwritten silently", {

@@ -4,8 +4,10 @@
 
 run_id: regression_published
 project: vitis
+# The occurrence table is meant to be the old repo's model-data file. Importing
+# that file is not built yet, so this config cannot run until it is.
 occurrence:
-  read_version: legacy_run09162026   # the old repo's model-data file, registered as an input
+  read_version: legacy_run09162026
 
 taxonomy:
   rollup: [vitis_cinerea, vitis_aestivalis]   # the old driver lumped these varieties

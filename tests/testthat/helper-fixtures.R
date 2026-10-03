@@ -54,3 +54,27 @@ square <- function(xmin, xmax, ymin, ymax, iso3) {
   v$ISO_A3_EH <- iso3
   v
 }
+
+model_cfg <- function() {
+  list(seed = 1, run_id = "t",
+       model = list(min_points = 8, regmult = 1, fold_workers = 1,
+                    validity = list(auc_min = 0.7, auc_sd_max = 0.15, asd15_max = 10, on_fail = "flag")),
+       gap = list(g_buffer_km = 50, limit_by_points = FALSE, ecoregion_id = "ECO_ID"))
+}
+
+# A 6 x 6 degree world: `warm` rises to the east, `wet` to the north, and the
+# taxon lives in the warm east.
+toy_world <- function() {
+  grid <- terra::rast(nrows = 60, ncols = 60, xmin = 0, xmax = 6, ymin = 0, ymax = 6, crs = "EPSG:4326")
+  warm <- terra::init(grid, "x")
+  wet <- terra::init(grid, "y")
+  predictors <- c(warm, wet, warm * 2 + 1)
+  names(predictors) <- c("warm", "wet", "warm_copy")
+  ecoregions <- rbind(square(0, 3, 0, 6, "AAA"), square(3, 6, 0, 6, "AAA"))
+  ecoregions$ECO_ID <- c(1, 2)
+  set.seed(42)
+  presence <- data.frame(longitude = runif(120, 3.6, 5.9), latitude = runif(120, 0.2, 5.8),
+                         type = rep(c("G", "H"), c(4, 116)))
+  list(predictors = predictors, ecoregions = ecoregions, presence = presence)
+}
+

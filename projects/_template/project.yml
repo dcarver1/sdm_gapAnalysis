@@ -1,0 +1,52 @@
+# Project definition. Start a new project with create_project("name"), which
+# copies this file; then replace every CHOOSE. read_project() refuses a
+# project while any CHOOSE remains, so no choice is made by accident.
+# input_id values refer to manifest/inputs.csv; set them after each fetch.
+
+genus: CHOOSE                  # e.g. Vitis
+family: CHOOSE                 # e.g. Vitaceae
+
+taxonomy:
+  reference: CHOOSE            # wcvp (Kew checklist) | wfo (not built yet) | file (your own index)
+  input_id: CHOOSE             # the checklist copy, from fetch_wcvp(), or your index file
+  scope: CHOOSE                # accepted names to model, e.g. [Vitis californica]; ~ = every
+                               # accepted name in the genus
+  overrides: overrides.csv
+
+sources:
+  gbif:
+    input_id: ~                # set after fetch_gbif()
+    query:
+      names: CHOOSE            # names resolved to GBIF keys and also matched as verbatim "<name>*"
+      extra_verbatim_names: [] # names GBIF files under another genus
+  genesys:
+    input_id: ~                # set after fetch_genesys()
+    query:
+      genus: CHOOSE
+      species: []              # epithets; [] = the whole genus
+  grin:
+    input_id: ~                # register a GRIN export with manifest_add()
+
+# How records are judged. These are choices, not facts: state them for every
+# project. The values in the comments are those of the published Vitis work.
+record_rules:
+  gbif_living_specimen_type: CHOOSE      # G or H for GBIF LIVING_SPECIMEN records (Vitis: G)
+  grin_wild_status: CHOOSE               # GRIN improvement statuses counted as wild; anything
+                                         # else, blank included, is not_wild (Vitis: [WILD])
+  genesys_not_wild_from_sampstat: CHOOSE # Genesys SAMPSTAT from which material is not wild;
+                                         # 999 and missing are kept (Vitis: 300)
+  duplicate_priority: CHOOSE             # which source stands for an accession held by several
+                                         # (Vitis: [grin, genesys, gbif])
+  duplicate_status_from: CHOOSE          # primary: that source's wild status decides;
+                                         # any: a wild or unknown status in any source keeps
+                                         # the accession (Vitis: primary)
+
+region:
+  extent: CHOOSE               # [xmin, xmax, ymin, ymax] in degrees; climate and protected
+                               # areas are fetched for this box and model points must fall in it
+
+layers:                        # input_ids, set after each fetch
+  predictors: ~                # fetch_worldclim(project, res = ...)
+  ecoregions: ~                # fetch_ecoregions()
+  protected_areas: ~           # fetch_protected_areas(project)
+  countries: ~                 # fetch_countries()

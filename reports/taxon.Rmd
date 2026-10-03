@@ -1,0 +1,475 @@
+---
+title: "`r params$title`"
+output:
+  html_document:
+    self_contained: true
+    theme: null
+    highlight: null
+    mathjax: null
+    css: report.css
+    md_extensions: -tex_math_dollars
+params:
+  run_dir: ""
+  concept_id: ""
+  title: "Taxon report"
+---
+
+```{r setup, include = FALSE}
+knitr::opts_chunk$set(echo = FALSE, message = FALSE, warning = FALSE)
+library(htmltools)
+
+taxon_dir <- file.path(params$run_dir, "taxa", params$concept_id)
+metrics <- utils::read.csv(file.path(taxon_dir, "metrics.csv"), na.strings = "")
+fates <- utils::read.csv(file.path(taxon_dir, "record_fates.csv"), na.strings = "")
+provenance <- yaml::read_yaml(file.path(params$run_dir, "provenance.yml"))
+run <- yaml::read_yaml(file.path(params$run_dir, "run.yml"))
+has <- function(file) file.exists(file.path(taxon_dir, file))
+value <- function(metric) {
+  v <- metrics$value[metrics$metric == metric]
+  if (length(v)) v else NA_real_
+}
+class_of <- function(metric) {
+  v <- metrics$class[metrics$metric == metric]
+  if (length(v)) v else NA_character_
+}
+method <- metrics$method[1]
+fmt <- function(x, digits = 1) {
+  ifelse(is.na(x), "–", formatC(x, format = "f", digits = digits, big.mark = ","))
+}
+
+# Priority classes are a state, so they carry an icon and a label, never
+# colour alone.
+priority <- list(
+  UP = c("Urgent priority", "critical", "▲"),
+  HP = c("High priority", "serious", "◆"),
+  MP = c("Medium priority", "warning", "●"),
+  LP = c("Low priority", "good", "✓")
+)
+badge <- function(class) {
+  if (is.na(class)) return(NULL)
+  p <- priority[[class]]
+  span(class = paste("badge", p[2]), span(class = "badge-icon", p[3]), p[1])
+}
+meter <- function(label, metric, detail) {
+  v <- value(metric)
+  div(
+    class = "meter-row", title = paste0(label, ": ", fmt(v), " of 100. ", detail),
+    div(class = "meter-label", label),
+    div(class = "meter-track", div(class = "meter-fill", style = paste0("width:", max(0, min(100, v)), "%"))),
+    div(class = "meter-value", fmt(v))
+  )
+}
+score_card <- function(title, suffix, details) {
+  fcs <- paste0("FCS", suffix)
+  div(
+    class = "card",
+    div(class = "card-head", h3(title), badge(class_of(fcs))),
+    meter("Sampling (SRS)", paste0("SRS", suffix), details[1]),
+    meter("Geographic (GRS)", paste0("GRS", suffix), details[2]),
+    meter("Ecological (ERS)", paste0("ERS", suffix), details[3]),
+    div(class = "meter-final", meter("Final score (FCS)", fcs, "The mean of the three scores above."))
+  )
+}
+# Outlines are simplified for display (about 1 km) to keep the file small.
+read_outline <- function(file) {
+  v <- terra::simplifyGeom(terra::vect(file.path(taxon_dir, file)), tolerance = 0.01)
+  sf::st_as_sf(v)
+}
+tile <- function(label, text) div(class = "tile", div(class = "tile-value", text), div(class = "tile-label", label))
+```
+
+```{r header, results = "asis"}
+method_text <- c(
+  sdm = "Distribution from a maxnet model",
+  buffer = paste0("Distribution from ", run$model$buffer_km, " km buffers round the points"),
+  none = "No distribution: no points with usable coordinates"
+)[[method]]
+div(
+  class = "meta",
+  span(method_text), span("Run ", code(run$run_id)), span(provenance$created)
+)
+```
+
+## Conservation scores
+
+```{r scores, results = "asis"}
+if (method == "none") {
+  p("Only the ex situ sampling score can be computed without a distribution: ",
+    strong(fmt(value("SRSex"))), " of 100.")
+} else {
+  tagList(
+    div(
+      class = "hero",
+      div(class = "hero-value", fmt(value("FCSc_mean"))),
+      div(div(class = "hero-label", "Combined final conservation score, out of 100"),
+          badge(class_of("FCSc_mean")))
+    ),
+    div(
+      class = "cards",
+      score_card("Ex situ: in genebanks and gardens", "ex", c(
+        paste0(fmt(value("records_G"), 0), " germplasm records against ",
+               fmt(value("records_H"), 0), " reference records."),
+        paste0(fmt(value("g_buffer_area_km2"), 0), " km² of the distribution lies within ",
+               run$gap$g_buffer_km, " km of a germplasm collection site."),
+        paste0(fmt(value("ecoregions_in_g_buffer"), 0), " of ",
+               fmt(value("ecoregions_in_distribution"), 0),
+               " ecoregions in the distribution are reached by those buffers.")
+      )),
+      score_card("In situ: in protected areas", "in", c(
+        paste0(fmt(value("points_protected"), 0), " of ", fmt(value("points_in_distribution"), 0),
+               " points in the distribution fall in a protected area."),
+        paste0(fmt(value("protected_area_km2"), 0), " km² of the distribution is protected."),
+        paste0(fmt(value("ecoregions_protected"), 0), " of ",
+               fmt(value("ecoregions_in_distribution"), 0),
+               " ecoregions in the distribution contain protected area.")
+      ))
+    ),
+    p(class = "note", "Each score runs from 0 (no conservation) to 100. Classes: below 25 urgent,
+      25 to 50 high, 50 to 75 medium, 75 and above low priority for further conservation.
+      Scores are computed by the GapAnalysis package (version ", provenance$packages$GapAnalysis, ").")
+  )
+}
+```
+
+```{r map-heading, results = "asis"}
+if (method != "none") h2("Distribution and records")
+```
+
+```{r map, eval = method != "none", out.width = "100%"}
+occurrence <- utils::read.csv(provenance$occurrence_table, na.strings = "")
+points <- merge(fates[fates$run_fate == "model", c("record_id", "type")],
+                occurrence[c("record_id", "latitude", "longitude", "verbatim_name", "year", "locality")],
+                by = "record_id")
+distribution <- terra::rast(file.path(taxon_dir, "distribution.tif"))
+protected <- terra::rast(file.path(taxon_dir, "protected_in_distribution.tif"))
+area <- read_outline("natural_area.gpkg")
+label <- function(d) {
+  locality <- ifelse(is.na(d$locality), "", substr(d$locality, 1, 120))
+  lapply(paste0("<b>", htmlEscape(d$record_id), "</b><br/>", ifelse(d$type == "G", "Germplasm", "Reference"),
+                ifelse(is.na(d$year), "", paste0(", ", d$year)), "<br/>", htmlEscape(locality)), HTML)
+}
+h <- points[points$type == "H", ]
+g <- points[points$type == "G", ]
+map <- leaflet::leaflet(options = leaflet::leafletOptions(preferCanvas = TRUE)) |>
+  leaflet::addProviderTiles("Esri.WorldGrayCanvas", group = "Light gray") |>
+  leaflet::addProviderTiles("Esri.WorldTopoMap", group = "Topography") |>
+  leaflet::addPolygons(data = area, fill = FALSE, color = "#52514e", weight = 1.5, dashArray = "4 4",
+                       group = "Natural area") |>
+  leaflet::addRasterImage(distribution, colors = "#1baf7a", opacity = 0.55, group = "Distribution") |>
+  leaflet::addRasterImage(protected, colors = "#0b0b0b", opacity = 0.45,
+                          group = "Protected, within distribution")
+if (has("g_buffer.gpkg")) {
+  buffer <- read_outline("g_buffer.gpkg")
+  map <- leaflet::addPolygons(map, data = buffer, fill = FALSE, color = "#eb6834", weight = 2,
+                              group = "Germplasm buffers")
+}
+if (nrow(h)) {
+  map <- leaflet::addCircleMarkers(map, lng = h$longitude, lat = h$latitude, radius = 3, stroke = TRUE,
+                                   color = "#fcfcfb", weight = 0.5, fillColor = "#2a78d6",
+                                   fillOpacity = 0.9, label = label(h), group = "Reference records (H)")
+}
+if (nrow(g)) {
+  map <- leaflet::addCircleMarkers(map, lng = g$longitude, lat = g$latitude, radius = 6, stroke = TRUE,
+                                   color = "#0b0b0b", weight = 1.5, fillColor = "#eb6834",
+                                   fillOpacity = 1, label = label(g), group = "Germplasm records (G)")
+}
+map |>
+  leaflet::addLegend(
+    position = "bottomright", opacity = 1,
+    colors = c("#2a78d6", "#eb6834", "#1baf7a", "#5f6f66"),
+    labels = c("Reference records (H)", "Germplasm records (G), with buffer outline",
+               "Distribution", "Protected, within distribution")
+  ) |>
+  leaflet::addLayersControl(
+    baseGroups = c("Light gray", "Topography"),
+    overlayGroups = c("Distribution", "Protected, within distribution", "Natural area",
+                      "Germplasm buffers", "Reference records (H)", "Germplasm records (G)"),
+    options = leaflet::layersControlOptions(collapsed = TRUE)
+  )
+```
+
+```{r map-note, results = "asis"}
+if (method != "none") {
+  p(class = "note", "The dashed line is the natural area: the ecoregions holding at least one
+    record, where the model was fitted and projected. The distribution covers ",
+    fmt(value("distribution_area_km2"), 0), " km².")
+}
+```
+
+```{r gap-setup, eval = method != "none", include = FALSE}
+ecos <- read_outline("ecoregions.gpkg")
+mp <- utils::read.csv(file.path(taxon_dir, "model_points.csv"))
+outside_buffer <- terra::rast(file.path(taxon_dir, "grs_ex_gaps.tif"))
+inside_buffer <- terra::ifel(is.na(outside_buffer), distribution, NA)
+unprotected <- terra::ifel(is.na(protected), distribution, NA)
+eco_label <- function(d) lapply(paste0("<b>", htmlEscape(d$eco_name), "</b><br/>",
+                                       fmt(d$distribution_km2, 0), " km² of distribution"), HTML)
+gap_map <- function() {
+  leaflet::leaflet(options = leaflet::leafletOptions(preferCanvas = TRUE)) |>
+    leaflet::addProviderTiles("Esri.WorldGrayCanvas", group = "Light gray") |>
+    leaflet::addProviderTiles("Esri.WorldTopoMap", group = "Topography")
+}
+add_ecoregions <- function(map, gaps, group) {
+  map <- leaflet::addPolygons(map, data = ecos, fill = FALSE, color = "#898781", weight = 1,
+                              label = eco_label(ecos), group = "Ecoregions")
+  if (nrow(gaps)) {
+    map <- leaflet::addPolygons(map, data = gaps, fillColor = "#0b0b0b", fillOpacity = 0.06,
+                                color = "#0b0b0b", weight = 2.5, dashArray = "8 5",
+                                label = eco_label(gaps), group = group)
+  }
+  map
+}
+```
+
+```{r exsitu-heading, results = "asis"}
+if (method != "none") {
+  tagList(
+    h2("Ex situ gaps: where germplasm has not been collected"),
+    p("Violet is the part of the distribution more than ", run$gap$g_buffer_km, " km from any
+      germplasm collection site: ", strong(fmt(value("distribution_area_km2") - value("g_buffer_area_km2"), 0),
+      " km²"), " of ", fmt(value("distribution_area_km2"), 0), " km². The dark dots are
+      reference records in that area, which mark known populations that could be collected. ",
+      sum(ecos$ex_situ_gap), " of ", nrow(ecos), " ecoregions (heavy dashed outline) are not reached
+      by any germplasm buffer.")
+  )
+}
+```
+
+```{r exsitu-map, eval = method != "none", out.width = "100%"}
+candidates <- mp[mp$type == "H" & mp$in_distribution & !mp$in_g_buffer, ]
+gm <- mp[mp$type == "G", ]
+ex_map <- gap_map() |>
+  leaflet::addRasterImage(inside_buffer, colors = "#1baf7a", opacity = 0.55,
+                          group = "Distribution within reach of germplasm") |>
+  leaflet::addRasterImage(outside_buffer, colors = "#4a3aa7", opacity = 0.6,
+                          group = "Distribution beyond germplasm (gap)") |>
+  add_ecoregions(ecos[ecos$ex_situ_gap, ], "Ecoregions with no germplasm")
+if (has("g_buffer.gpkg")) {
+  ex_map <- leaflet::addPolygons(ex_map, data = buffer, fill = FALSE, color = "#eb6834", weight = 2,
+                                 group = "Germplasm buffers")
+}
+if (nrow(candidates)) {
+  ex_map <- leaflet::addCircleMarkers(
+    ex_map, lng = candidates$longitude, lat = candidates$latitude, radius = 2.5, stroke = FALSE,
+    fillColor = "#0b0b0b", fillOpacity = 0.75, label = candidates$record_id,
+    group = "Reference records in the gap"
+  )
+}
+if (nrow(gm)) {
+  ex_map <- leaflet::addCircleMarkers(
+    ex_map, lng = gm$longitude, lat = gm$latitude, radius = 6, stroke = TRUE, color = "#0b0b0b",
+    weight = 1.5, fillColor = "#eb6834", fillOpacity = 1, label = gm$record_id,
+    group = "Germplasm records (G)"
+  )
+}
+ex_map |>
+  leaflet::addLegend(
+    position = "bottomright", opacity = 1,
+    colors = c("#4a3aa7", "#1baf7a", "#eb6834", "#0b0b0b"),
+    labels = c("Distribution beyond germplasm (gap)", "Distribution within reach of germplasm",
+               "Germplasm records and their buffers", "Reference records in the gap")
+  ) |>
+  leaflet::addLayersControl(
+    baseGroups = c("Light gray", "Topography"),
+    overlayGroups = c("Distribution beyond germplasm (gap)", "Distribution within reach of germplasm",
+                      "Ecoregions with no germplasm", "Ecoregions", "Germplasm buffers",
+                      "Reference records in the gap", "Germplasm records (G)"),
+    options = leaflet::layersControlOptions(collapsed = TRUE)
+  )
+```
+
+```{r insitu-heading, results = "asis"}
+if (method != "none") {
+  tagList(
+    h2("In situ gaps: where the distribution is not protected"),
+    p("Violet is the part of the distribution outside protected areas: ",
+      strong(fmt(value("distribution_area_km2") - value("protected_area_km2"), 0), " km²"),
+      " of ", fmt(value("distribution_area_km2"), 0), " km². Filled dots are records inside a
+      protected area; hollow dots are records in the distribution outside one. ",
+      sum(ecos$in_situ_gap), " of ", nrow(ecos), " ecoregions contain no protected part of the
+      distribution.")
+  )
+}
+```
+
+```{r insitu-map, eval = method != "none", out.width = "100%"}
+inside <- mp[mp$in_distribution, ]
+pro <- inside[inside$protected, ]
+unpro <- inside[!inside$protected, ]
+in_map <- gap_map() |>
+  leaflet::addRasterImage(protected, colors = "#1baf7a", opacity = 0.6,
+                          group = "Distribution in protected areas") |>
+  leaflet::addRasterImage(unprotected, colors = "#4a3aa7", opacity = 0.55,
+                          group = "Distribution not protected (gap)") |>
+  add_ecoregions(ecos[ecos$in_situ_gap, ], "Ecoregions with no protection")
+if (nrow(unpro)) {
+  in_map <- leaflet::addCircleMarkers(
+    in_map, lng = unpro$longitude, lat = unpro$latitude, radius = 3, stroke = TRUE,
+    color = "#2a78d6", weight = 1.5, fillColor = "#fcfcfb", fillOpacity = 1,
+    group = "Records not protected"
+  )
+}
+if (nrow(pro)) {
+  in_map <- leaflet::addCircleMarkers(
+    in_map, lng = pro$longitude, lat = pro$latitude, radius = 3.5, stroke = TRUE, color = "#fcfcfb",
+    weight = 0.5, fillColor = "#2a78d6", fillOpacity = 1, group = "Records in protected areas"
+  )
+}
+in_map |>
+  leaflet::addLegend(
+    position = "bottomright", opacity = 1,
+    colors = c("#4a3aa7", "#1baf7a", "#2a78d6", "#fcfcfb; border:2px solid #2a78d6; border-radius:50%"),
+    labels = c("Distribution not protected (gap)", "Distribution in protected areas",
+               "Records in protected areas", "Records not protected")
+  ) |>
+  leaflet::addLayersControl(
+    baseGroups = c("Light gray", "Topography"),
+    overlayGroups = c("Distribution not protected (gap)", "Distribution in protected areas",
+                      "Ecoregions with no protection", "Ecoregions", "Records in protected areas",
+                      "Records not protected"),
+    options = leaflet::layersControlOptions(collapsed = TRUE)
+  )
+```
+
+```{r ecoregion-heading, results = "asis"}
+if (method != "none") {
+  tagList(h3("Ecoregions in the distribution"),
+          p("The ecological scores count these: an ecoregion is covered ex situ when a germplasm
+            buffer reaches the distribution inside it, and in situ when part of the distribution
+            inside it is protected."))
+}
+```
+
+```{r ecoregion-table, eval = method != "none", results = "asis"}
+e <- sf::st_drop_geometry(ecos)
+e <- e[order(-e$distribution_km2), ]
+cell <- function(gap) if (gap) tags$td(class = "gap", "▲ Gap") else tags$td("✓ Covered")
+tags$table(
+  tags$thead(tags$tr(tags$th("Ecoregion"), tags$th("Distribution, km²"),
+                     tags$th("Ex situ (germplasm)"), tags$th("In situ (protected)"))),
+  tags$tbody(lapply(seq_len(nrow(e)), function(i) {
+    tags$tr(tags$td(e$eco_name[i]), tags$td(class = "num", fmt(e$distribution_km2[i], 0)),
+            cell(e$ex_situ_gap[i]), cell(e$in_situ_gap[i]))
+  }))
+)
+```
+
+## Records
+
+```{r records, results = "asis"}
+div(
+  class = "tiles",
+  tile("records counted", fmt(value("records_counted"), 0)),
+  tile("germplasm (G)", fmt(value("records_G"), 0)),
+  tile("reference (H)", fmt(value("records_H"), 0)),
+  tile("used as model points", fmt(value("model_points"), 0)),
+  tile("germplasm model points", fmt(value("model_points_G"), 0))
+)
+```
+
+`r if (nrow(fates) == 0) "No records were assigned to this taxon." else ""`
+
+How every record assigned to this taxon was used. Records without usable coordinates still count
+toward the sampling score.
+
+```{r fates, eval = nrow(fates) > 0}
+use <- ifelse(!fates$counted, "Not counted",
+              c(model = "Counted; model point", not_spatial = "Counted; no usable coordinates",
+                outside_region = "Counted; outside the project region",
+                thinned = "Counted; thinned")[fates$run_fate])
+table <- as.data.frame(table(Use = use, Reason = fates$fate, Type = fates$type), stringsAsFactors = FALSE)
+table <- table[table$Freq > 0, ]
+wide <- reshape(table, idvar = c("Use", "Reason"), timevar = "Type", direction = "wide")
+names(wide) <- sub("Freq\\.", "", names(wide))
+for (type in setdiff(c("G", "H"), names(wide))) wide[[type]] <- 0
+wide[is.na(wide)] <- 0
+wide <- wide[order(wide$Use, -(wide$G + wide$H)), c("Use", "Reason", "G", "H")]
+names(wide)[2] <- "Record fate"
+knitr::kable(wide, row.names = FALSE, format.args = list(big.mark = ","))
+```
+
+```{r model-heading, results = "asis"}
+if (has("evaluation.csv")) h2("Model")
+```
+
+```{r model, eval = has("evaluation.csv"), results = "asis"}
+validity <- utils::read.csv(file.path(taxon_dir, "validity.csv"))
+limits <- run$model$validity
+status <- if (validity$valid) {
+  span(class = "badge good", span(class = "badge-icon", "\u2713"), "Model passes the validity rule")
+} else {
+  span(class = "badge critical", span(class = "badge-icon", "\u25B2"),
+       paste("Model fails the validity rule:", validity$reason))
+}
+tagList(
+  p(status),
+  div(
+    class = "tiles",
+    tile(paste0("mean test AUC (must exceed ", limits$auc_min, ")"), fmt(validity$mean_test_auc, 3)),
+    tile(paste0("SD of test AUC (must be below ", limits$auc_sd_max, ")"), fmt(validity$sd_test_auc, 3)),
+    tile(paste0("% of cells with fold SD over 0.15 (at most ", limits$asd15_max, ")"), fmt(validity$asd15, 1)),
+    tile("presences in the model", fmt(value("presences_in_model"), 0)),
+    tile("background points", fmt(value("background_points"), 0)),
+    tile("threshold", fmt(value("threshold"), 3))
+  )
+)
+```
+
+```{r predictors-heading, results = "asis"}
+if (has("variables.csv")) h3("Predictors")
+```
+
+```{r predictors, eval = has("variables.csv"), results = "asis"}
+variables <- utils::read.csv(file.path(taxon_dir, "variables.csv"))
+top <- max(variables$importance)
+rows <- lapply(seq_len(nrow(variables)), function(i) {
+  v <- variables[i, ]
+  tags$tr(
+    class = if (v$selected) "" else "dropped",
+    title = paste0(predictor_label(v$variable), " (layer ", v$variable, "): importance ",
+                   signif(v$importance, 3),
+                   if (v$selected) "; used in the model" else "; dropped as correlated with a more important predictor"),
+    tags$td(predictor_label(v$variable)),
+    tags$td(class = "bar-cell", div(class = "bar", style = paste0("width:", 100 * v$importance / top, "%"))),
+    tags$td(class = "num", formatC(v$importance, format = "f", digits = 4)),
+    tags$td(if (v$selected) "Used" else "Dropped")
+  )
+})
+tagList(
+  p(sum(variables$selected), " of ", nrow(variables), " ranked predictors were used. The rest were
+    dropped as correlated (|r| above ", run$model$corr_pruning$threshold, ") with a more important one."),
+  tags$table(
+    class = "predictors",
+    tags$thead(tags$tr(tags$th("Predictor"), tags$th("Importance"), tags$th(""), tags$th("In model"))),
+    tags$tbody(rows)
+  )
+)
+```
+
+```{r folds-heading, results = "asis"}
+if (has("evaluation.csv")) h3("Cross-validation folds")
+```
+
+```{r folds, eval = has("evaluation.csv")}
+evaluation <- utils::read.csv(file.path(taxon_dir, "evaluation.csv"))
+show <- evaluation[c("fold", "n_train_presence", "n_test_presence", "auc_train", "auc_test",
+                     "threshold", "sensitivity_test", "specificity_test")]
+names(show) <- c("Fold", "Training presences", "Test presences", "AUC train", "AUC test",
+                 "Threshold", "Sensitivity (test)", "Specificity (test)")
+knitr::kable(show, digits = 3, row.names = FALSE, format.args = list(big.mark = ","))
+```
+
+## Provenance
+
+```{r provenance}
+layers <- do.call(rbind, lapply(provenance$layers, function(l) {
+  data.frame(Input = l$input_id, Version = l$version, Checksum = substr(l$sha256, 1, 12))
+}))
+knitr::kable(layers, row.names = FALSE)
+```
+
+```{r provenance-note, results = "asis"}
+p(class = "note", "Occurrence table: ", code(provenance$occurrence_table), " (checksum ",
+  substr(provenance$occurrence_sha256, 1, 12), "). Code commit ",
+  code(substr(provenance$code_commit, 1, 10)), ". Seed ", run$seed, ".")
+```

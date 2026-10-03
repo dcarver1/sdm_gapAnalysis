@@ -1,18 +1,34 @@
 #' Flag record-level exclusions carried by the source
 #'
-#' Absence records, fossils, and material not known to be wild: a GRIN
-#' improvement status other than `WILD` (blank and `UNCERTAIN` included), or
-#' a Genesys SAMPSTAT of 300 or above (999 and missing are kept). GBIF states
-#' no comparable status.
+#' Absence records, fossils, and material the source does not mark as wild.
+#' What counts as wild is a project choice (`record_rules` in `project.yml`):
+#' - GRIN: an improvement status not in `grin_wild_status` is `not_wild`
+#'   (blank included);
+#' - Genesys: a SAMPSTAT of `genesys_not_wild_from_sampstat` or above is
+#'   `not_wild`, except 999 ("other"); a missing SAMPSTAT is kept.
+#' GBIF states no comparable status.
+#' @param rules `project$record_rules`.
 #' @return `records` with `flags` extended. No row is removed.
-flag_record_status <- function(records) {
+flag_record_status <- function(records, rules = default_record_rules) {
   records <- add_flag(records, toupper(records$occurrence_status) == "ABSENT", "absent_record")
   records <- add_flag(records, records$basis_of_record == "FOSSIL_SPECIMEN", "fossil")
   sampstat <- suppressWarnings(as.numeric(records$biological_status))
-  not_wild <- (records$source == "grin" & !records$biological_status %in% "WILD") |
-    (records$source == "genesys" & !is.na(sampstat) & sampstat >= 300 & sampstat != 999)
+  not_wild <- (records$source == "grin" &
+                 !records$biological_status %in% unlist(rules$grin_wild_status)) |
+    (records$source == "genesys" & !is.na(sampstat) &
+       sampstat >= rules$genesys_not_wild_from_sampstat & sampstat != 999)
   add_flag(records, not_wild, "not_wild")
 }
+
+#' Record rules used when a project does not state them (the published
+#' Vitis method). `read_project()` requires a project to state them all.
+default_record_rules <- list(
+  gbif_living_specimen_type = "G",
+  grin_wild_status = "WILD",
+  genesys_not_wild_from_sampstat = 300,
+  duplicate_priority = c("grin", "genesys", "gbif"),
+  duplicate_status_from = "primary"
+)
 
 # CoordinateCleaner test name -> its result column and our fate code.
 coordinate_tests <- data.frame(
@@ -104,12 +120,18 @@ flag_coordinates <- function(records, countries, iso3_field = "ISO_A3_EH",
 #' GRIN and Genesys both report US National Plant Germplasm System
 #' accessions. A Genesys record from a US institute with the same accession
 #' number as a GRIN record is the same accession. All members get a shared
-#' `duplicate_group`; every member except the primary is flagged `duplicate`.
-#' GBIF records are not compared: their catalogue numbers are not reliable
-#' accession identifiers.
+#' `duplicate_group`; every member except the one that stands for the
+#' accession is flagged `duplicate`. GBIF records are not compared: their
+#' catalogue numbers are not reliable accession identifiers.
 #'
-#' @param priority Source order deciding the primary record.
-flag_duplicates <- function(records, priority = c("grin", "genesys", "gbif")) {
+#' Which member stands for the accession (`rules$duplicate_status_from`):
+#' - `primary`: the first in `rules$duplicate_priority`, whatever its own
+#'   flags; if that source says not wild, the accession counts nowhere.
+#' - `any`: the first in priority order that is not excluded by its own
+#'   source's statement (not wild, fossil, absent); so one source's "wild" or
+#'   "unknown" outweighs another's "not wild".
+#' @param rules `project$record_rules`.
+flag_duplicates <- function(records, rules = default_record_rules) {
   records$duplicate_group <- NA_character_
   key <- toupper(gsub("\\s+", "", records$accession_number))
   eligible <- !is.na(key) &
@@ -119,14 +141,20 @@ flag_duplicates <- function(records, priority = c("grin", "genesys", "gbif")) {
                       key[eligible & records$source == "genesys"])
   member <- eligible & key %in% shared
   records$duplicate_group[member] <- paste0("accession:", key[member])
-  rank <- match(records$source, priority)
+  rank <- match(records$source, unlist(rules$duplicate_priority))
+  if (identical(rules$duplicate_status_from, "any")) {
+    excluded <- grepl("not_wild|fossil|absent_record", ifelse(is.na(records$flags), "", records$flags))
+    rank <- rank + 100 * excluded
+  }
   best <- stats::ave(rank, records$duplicate_group, FUN = min)
-  add_flag(records, member & rank != best, "duplicate")
+  first <- !duplicated(paste(records$duplicate_group, rank))
+  add_flag(records, member & !(rank == best & first), "duplicate")
 }
 
 #' The fate a set of flags implies
 #'
-#' `curator_removed` wins; otherwise `curator_restored` gives `kept`;
+#' `curator_removed` wins; otherwise `curator_restored` overrides every
+#' excluding flag except `no_coordinates` and `coord_invalid`;
 #' otherwise the first excluding flag in the precedence order of
 #' `fate_codes$preprocessing`; otherwise `kept`. Advisory flags never count.
 #' @param flags Character vector of ";"-separated codes.
@@ -139,7 +167,8 @@ fate_from_flags <- function(flags) {
   if (length(unknown)) stop("Unknown fate codes: ", paste(unknown, collapse = ", "), call. = FALSE)
   vapply(split, function(f) {
     if ("curator_removed" %in% f) return("curator_removed")
-    if ("curator_restored" %in% f) return("kept")
+    # a restore overrides judgements, not missing or impossible coordinates
+    if ("curator_restored" %in% f) f <- intersect(f, c("no_coordinates", "coord_invalid"))
     f <- f[f %in% order]
     if (!length(f)) "kept" else order[min(match(f, order))]
   }, character(1))
@@ -230,8 +259,8 @@ write_occurrence_table <- function(occurrence, reports, project,
     list(
       project = project$name, version = version,
       created = format(Sys.time(), "%Y-%m-%d %H:%M:%S %Z"),
-      code_commit = tryCatch(system2("git", c("rev-parse", "HEAD"), stdout = TRUE, stderr = FALSE),
-                             error = function(e) NA_character_, warning = function(w) NA_character_),
+      code = code_state(),
+      packages = package_versions(),
       n_records = nrow(occurrence),
       inputs = lapply(seq_len(nrow(inputs)), function(i) {
         row <- as.list(inputs[i, c("input_id", "sha256", "version", "doi")])
@@ -243,4 +272,35 @@ write_occurrence_table <- function(occurrence, reports, project,
   unlink(dir, recursive = TRUE)
   file.rename(staging, dir)
   file.path(dir, "occurrence.csv")
+}
+
+#' Path of an occurrence table already written for a project
+occurrence_path <- function(project, version) {
+  file <- file.path(data_root(), "occurrence", project$name, version, "occurrence.csv")
+  if (!file.exists(file)) stop("No occurrence table ", version, " for project ", project$name, call. = FALSE)
+  file
+}
+
+#' Read an occurrence table written by `write_occurrence_table()`
+read_occurrence_table <- function(file) {
+  types <- vapply(schema_occurrence, function(t) switch(t, character = "c", numeric = "d",
+                                                        integer = "i", logical = "l"), character(1))
+  occurrence <- as.data.frame(readr::read_csv(file, col_types = do.call(readr::cols, as.list(types)),
+                                              na = ""))
+  validate_schema(occurrence, schema_occurrence, "occurrence table")
+}
+
+#' Read the taxonomy index written beside an occurrence table
+read_occurrence_index <- function(file) {
+  index <- utils::read.csv(file.path(dirname(file), "taxonomy_index.csv"), colClasses = "character",
+                           na.strings = "", encoding = "UTF-8")
+  index$hybrid <- as.logical(index$hybrid)
+  index$model <- as.logical(index$model)
+  validate_taxonomy_index(index)
+}
+
+#' Checksum of a file, or "absent": lets the pipeline track a file that may
+#' not exist yet
+file_state <- function(file) {
+  if (file.exists(file)) unname(tools::md5sum(file)) else "absent"
 }

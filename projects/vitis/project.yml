@@ -6,12 +6,12 @@ family: Vitaceae
 taxonomy:
   reference: wcvp          # wcvp | wfo | file
   input_id: wcvp_2026-06-04   # the checklist copy (or the index file, for `file`)
+  scope: ~                  # every accepted name in the genus
   overrides: overrides.csv
 
 sources:
   gbif:
     input_id: ~            # set by fetch_gbif()
-    living_specimen_type: G   # G | H: how LIVING_SPECIMEN records are typed
     query:
       names: [Vitis]             # resolved to backbone keys; also matched as verbatim "<name>*"
       extra_verbatim_names: []   # names the GBIF backbone files under another genus
@@ -22,8 +22,15 @@ sources:
   grin:
     input_id: ~            # registered by hand with manifest_add()
 
+record_rules:                  # choices: see projects/_template/project.yml
+  gbif_living_specimen_type: G
+  grin_wild_status: [WILD]
+  genesys_not_wild_from_sampstat: 300
+  duplicate_priority: [grin, genesys, gbif]
+  duplicate_status_from: primary
+
 region:
-  extent: ~   # [xmin, xmax, ymin, ymax]
+  extent: CHOOSE   # [xmin, xmax, ymin, ymax]
 
 layers:
   predictors: ~

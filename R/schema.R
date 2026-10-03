@@ -9,7 +9,7 @@ NULL
 #' Occurrence table: one row per source record, every record retained.
 #' @rdname schemas
 schema_occurrence <- c(
-  record_id            = "character", # hash of source + source_record_id
+  record_id            = "character", # "<source>:<source_record_id>"
   source               = "character", # gbif | genesys | grin
   source_record_id     = "character",
   input_id             = "character", # manifest row the record came from
@@ -87,9 +87,12 @@ fate_codes <- list(
     curator_restored  = "kept by a curator; overrides the automated excluding flags",
     curator_reassigned = "moved to another concept by a curator"
   ),
+  # run fates are written to the run folder (record_fates.csv), not here
   run = c(
-    outside_extent    = "outside the study extent for this concept",
-    thinned           = "removed by spatial thinning"
+    model             = "used as a model point",
+    not_spatial       = "counted, but no usable coordinates",
+    outside_region    = "counted, but outside the project region",
+    thinned           = "counted, but removed by spatial thinning"
   )
 )
 

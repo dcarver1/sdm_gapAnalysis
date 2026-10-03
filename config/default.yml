@@ -15,7 +15,6 @@ occurrence:
   coordinate_tests: [equal, zeros, seas, countries, capitals, centroids,
                      institutions, gbif, outliers]
   uncertainty_bands_km: [1, 5, 10, 25]   # advisory flag naming the highest band exceeded
-  duplicate_priority: [grin, genesys, gbif]
 
 taxonomy:
   rollup: false      # false | true | [parent concept ids]. GapAnalysis default: exact match
@@ -46,8 +45,5 @@ gap:
   g_buffer_km: 50
   limit_by_points: false
   ecoregion_id: ECO_ID   # RESOLVE Ecoregions 2017
-
-compute:
-  taxon_workers: 3
-  memory_gb_per_taxon: 25
-  tmp_dir: /mnt/scratch/tmp
+  srs_in_without_points: exclude   # when no point falls in the distribution, SRSin is undefined:
+                                   # exclude (FCSin = mean of GRSin and ERSin) | zero (count it as 0)

@@ -41,7 +41,8 @@ run_taxon <- function(concept_id, occurrence, index, project, cfg, protected_fil
     error = function(e) list(status = "error", message = conditionMessage(e))
   )
   if (result$status == "error") {
-    unlink(staging, recursive = TRUE)
+    # no earlier result may stand beside this run's failure
+    unlink(c(staging, dir), recursive = TRUE)
     return(list(concept_id = concept_id, status = "error", message = result$message,
                 metrics = NULL, record_fates = NULL))
   }
@@ -76,8 +77,10 @@ run_taxon_steps <- function(concept_id, taxon, occurrence, index, project, cfg,
     metrics <- cbind(run_id = cfg$run_id, concept_id = concept_id, taxon = taxon,
                      method = method, rbind(count_rows, rows))
     readr::write_csv(metrics, file.path(dir, "metrics.csv"), na = "")
-    fates <- cbind(run_id = cfg$run_id, records[c("record_id", "concept_id", "type", "fate")],
-                   modelled_as = concept_id, records[c("direct", "counted", "run_fate")])
+    fates <- data.frame(run_id = rep(cfg$run_id, nrow(records)),
+                        records[c("record_id", "concept_id", "type", "fate")],
+                        modelled_as = rep(concept_id, nrow(records)),
+                        records[c("direct", "counted", "run_fate")])
     readr::write_csv(fates, file.path(dir, "record_fates.csv"), na = "")
     list(status = "ok", message = message, metrics = metrics, record_fates = fates)
   }
@@ -94,9 +97,16 @@ run_taxon_steps <- function(concept_id, taxon, occurrence, index, project, cfg,
 
   model_rows <- NULL
   method <- "buffer"
-  reason <- "fewer points than model$min_points"
-  if (nrow(points) >= cfg$model$min_points) {
-    data <- model_data(points, background_points(area, cfg$model$background_max, seed), predictors)
+  reason <- "fewer model points than model$min_points"
+  data <- if (nrow(points) >= cfg$model$min_points) {
+    model_data(points, background_points(area, cfg$model$background_max, seed), predictors)
+  }
+  # points in cells without predictor values drop out of the model data
+  if (!is.null(data) && sum(data$presence == 1) < cfg$model$min_points) {
+    reason <- "fewer points with predictor values than model$min_points"
+    data <- NULL
+  }
+  if (!is.null(data)) {
     selection <- select_variables(data, names(predictors), cfg, seed)
     fit <- fit_sdm(data, selection$variables, cfg, seed)
     projection <- project_sdm(fit, predictors, area, dir)
@@ -120,13 +130,18 @@ run_taxon_steps <- function(concept_id, taxon, occurrence, index, project, cfg,
     }
   }
   distribution_file <- file.path(dir, "distribution.tif")
+  is_empty <- function() {
+    is.na(terra::global(terra::rast(distribution_file), "max", na.rm = TRUE)[[1]])
+  }
+  if (method == "sdm" && is_empty()) {
+    method <- "buffer"
+    reason <- "the model's distribution map was empty"
+  }
   if (method == "buffer") {
     buffer_distribution(point_vect, area, predictors[[1]], cfg$model$buffer_km, distribution_file)
+    if (is_empty()) stop("The buffer distribution is empty.", call. = FALSE)
   }
   distribution <- terra::rast(distribution_file)
-  if (is.na(terra::global(distribution, "max", na.rm = TRUE)[[1]])) {
-    stop("The distribution map is empty.", call. = FALSE)
-  }
 
   gap <- gap_scores(taxon, counted, points, distribution, ecoregions, protected, cfg)
   if (!is.character(gap$g_buffer$data)) {
@@ -136,7 +151,9 @@ run_taxon_steps <- function(concept_id, taxon, occurrence, index, project, cfg,
                      gdal = "COMPRESS=DEFLATE")
   terra::writeRaster(gap$grs_in$protectAreaMask, file.path(dir, "protected_in_distribution.tif"),
                      overwrite = TRUE, gdal = "COMPRESS=DEFLATE")
-  finish(method, rbind(model_rows, gap_metrics(gap)), reason)
+  write_gap_layers(dir, gap, points, distribution, ecoregions, protected, id_column)
+  finish(method, rbind(model_rows, data.frame(metric = "method_reason", value = NA_real_, class = reason),
+                       gap_metrics(gap)), reason)
 }
 
 #' @describeIn run_io Collect what identifies the inputs and code of a run.
@@ -146,15 +163,13 @@ run_provenance <- function(cfg, project, occurrence_file) {
   list(
     run_id = cfg$run_id, project = project$name,
     created = format(Sys.time(), "%Y-%m-%d %H:%M:%S %Z"),
-    code_commit = tryCatch(system2("git", c("rev-parse", "HEAD"), stdout = TRUE, stderr = FALSE),
-                           error = function(e) NA_character_, warning = function(w) NA_character_),
+    code = code_state(),
     occurrence_table = occurrence_file,
     occurrence_sha256 = digest::digest(occurrence_file, algo = "sha256", file = TRUE),
     layers = lapply(seq_len(nrow(inputs)), function(i) {
       as.list(inputs[i, c("input_id", "sha256", "version")])
     }),
-    packages = vapply(c("GapAnalysis", "maxnet", "VSURF", "terra", "CoordinateCleaner"),
-                      function(p) as.character(utils::packageVersion(p)), character(1)) |> as.list()
+    packages = package_versions()
   )
 }
 
@@ -175,7 +190,38 @@ write_run <- function(cfg, project, results, occurrence_file) {
     concept_id = vapply(results[!ok], function(r) r$concept_id, character(1)),
     message = vapply(results[!ok], function(r) r$message, character(1))
   ), file.path(dir, "failures.csv"))
+  # folders of taxa this run did not produce (dropped from scope, or failed)
+  # would otherwise sit beside its results
+  kept <- vapply(results[ok], function(r) r$concept_id, character(1))
+  folders <- list.dirs(file.path(dir, "taxa"), recursive = FALSE)
+  unlink(folders[!basename(folders) %in% kept], recursive = TRUE)
   yaml::write_yaml(cfg, file.path(dir, "run.yml"))
   yaml::write_yaml(run_provenance(cfg, project, occurrence_file), file.path(dir, "provenance.yml"))
   file.path(dir, "metrics.csv")
+}
+
+#' The state of the code a result was produced with
+#'
+#' The commit, and whether the code that runs (`R/`, `_targets.R`, `config/`,
+#' `reports/`, `apps/`) differs from it.
+#' @return List: `commit`, `modified` (logical), `modified_files`.
+code_state <- function() {
+  git <- function(...) {
+    tryCatch(suppressWarnings(system2("git", c(...), stdout = TRUE, stderr = FALSE)),
+             error = function(e) character(0))
+  }
+  commit <- git("rev-parse", "HEAD")
+  changed <- git("status", "--porcelain", "--", "R", "_targets.R", "config", "reports", "apps")
+  list(commit = if (length(commit)) commit else NA_character_,
+       modified = length(changed) > 0,
+       modified_files = trimws(substring(changed, 4)))
+}
+
+#' Versions of the packages that shape the results
+package_versions <- function() {
+  packages <- c("GapAnalysis", "terra", "sf", "maxnet", "glmnet", "VSURF", "randomForest",
+                "pROC", "spThin", "CoordinateCleaner", "rgbif", "genesysr", "targets")
+  as.list(vapply(packages, function(p) {
+    tryCatch(as.character(utils::packageVersion(p)), error = function(e) NA_character_)
+  }, character(1)))
 }

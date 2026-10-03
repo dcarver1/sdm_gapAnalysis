@@ -9,7 +9,12 @@ project by adding a folder under `projects/`.
 **Status.** The whole workflow runs end to end on the test project
 `projects/vitis_californica` at about 5 km: fetch, ingest, taxonomy, quality
 flags, curator review, maxnet model and `GapAnalysis` scores. Not built yet:
-the World Flora Online reference, HTML reports, and testing at genus scale.
+the World Flora Online reference, the per-run report, and testing at genus scale.
+
+`docs/workflow.md` shows how the steps fit together, `docs/choices.md` lists
+every choice a project makes, and `docs/decisions.md` records why.
+
+Start a new project with `create_project("name")`.
 
 ## How the pieces fit
 
@@ -58,6 +63,7 @@ R/
   extent.R            a concept's records for a run: roll-up, region, thinning
   metrics.R           long metrics table, record sets per metric, run comparison
   run_io.R            atomic run folders
+  report.R            renders reports/taxon.Rmd per taxon
 _targets.R            wiring only
 config/               default.yml (new defaults), published.yml (regression)
 apps/curation/        launcher for the curation app
@@ -65,6 +71,9 @@ projects/vitis/       project.yml, overrides.csv, curation.csv (reviewed.csv is 
 projects/vitis_californica/   single-species test project
 manifest/inputs.csv   one row per input file
 tests/                run_tests.R; testthat/ unit tests and regression fixtures
+docs/workflow.md      how the steps fit together (diagrams)
+docs/choices.md       every choice a project or run makes
+projects/_template/   the template create_project() copies
 docs/decisions.md     design decisions and open questions
 ```
 
@@ -127,7 +136,7 @@ writes `data/runs/<run_id>/`:
 | `record_fates.csv` | how each record of each taxon was used |
 | `failures.csv` | taxa that errored, with the message |
 | `run.yml`, `provenance.yml` | the config as used; code commit, inputs and package versions |
-| `taxa/<concept_id>/` | distribution, model rasters, natural area, evaluation, selected variables, gap layers |
+| `taxa/<concept_id>/` | `report.html`, distribution, model rasters, natural area, evaluation, selected variables, gap layers |
 
 `compare_runs()` joins two runs' metrics tables.
 

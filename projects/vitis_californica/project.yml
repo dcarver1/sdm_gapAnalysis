@@ -13,7 +13,6 @@ taxonomy:
 sources:
   gbif:
     input_id: gbif_vitis_californica_0008384-260928105237408   # DOI 10.15468/dl.zjknvu
-    living_specimen_type: G   # G | H: how LIVING_SPECIMEN records are typed
     query:
       names: [Vitis californica]   # resolved to backbone keys; also matched as verbatim "<name>*"
       extra_verbatim_names: []
@@ -24,6 +23,13 @@ sources:
       species: [californica]
   grin:
     input_id: grin_vitis_202306
+
+record_rules:                  # choices: see projects/_template/project.yml
+  gbif_living_specimen_type: G
+  grin_wild_status: [WILD]
+  genesys_not_wild_from_sampstat: 300
+  duplicate_priority: [grin, genesys, gbif]
+  duplicate_status_from: primary
 
 region:
   extent: [-126, -113, 31, 47]   # xmin, xmax, ymin, ymax: California and Oregon

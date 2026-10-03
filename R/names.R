@@ -27,11 +27,9 @@ parse_one <- function(x, genus_default = NA_character_) {
   tok <- tok[nzchar(tok)]
   if (!length(tok)) return(out)
   # a wholly upper-case name is a transcription style, not a different name
-  if (identical(s, toupper(s))) {
-    tok <- tolower(tok)
-    author <- seq_along(tok) > 2 & !tok %in% names(rank_markers)
-    tok[author] <- paste0(toupper(substr(tok[author], 1, 1)), substring(tok[author], 2))
-  }
+  # its authors are given capitals back once the name is parsed
+  caps <- identical(s, toupper(s)) && grepl("[A-Z]", s)
+  if (caps) tok <- tolower(tok)
   tok[tok %in% c("x", "X")] <- "×"
 
   # hybrid formula: a cross sign after the first epithet separates two parents
@@ -84,9 +82,12 @@ parse_one <- function(x, genus_default = NA_character_) {
   after <- rest[-1]
   name <- paste(genus, species)
 
+  # a rank marker must be followed by an epithet; "f." followed by a
+  # connecting word is the author abbreviation filius ("Hook. f. ex Bar")
+  connectors <- c("ex", "in", "et", "and")
   marker <- which(tolower(after) %in% names(rank_markers))
   marker <- marker[marker < length(after)]
-  marker <- marker[is_epithet(after[marker + 1])]
+  marker <- marker[is_epithet(after[marker + 1]) & !after[marker + 1] %in% connectors]
   if (length(marker)) {
     m <- marker[1]
     name <- paste(name, rank_markers[[tolower(after[m])]], after[m + 1])
@@ -95,7 +96,10 @@ parse_one <- function(x, genus_default = NA_character_) {
     after <- if (length(trailing)) trailing else after[seq_len(m - 1)]
   }
   out$parsed_name <- name
-  if (length(after)) out$authorship <- paste(after, collapse = " ")
+  if (length(after)) {
+    if (caps) after <- paste0(toupper(substr(after, 1, 1)), substring(after, 2))
+    out$authorship <- paste(after, collapse = " ")
+  }
   out
 }
 

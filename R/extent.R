@@ -31,9 +31,10 @@ concept_records <- function(occurrence, index, concept_id, rollup = FALSE) {
 run_fates <- function(records, extent, thin, seed) {
   records$run_fate <- ifelse(records$spatial, "model", "not_spatial")
   e <- as.vector(extent)
-  inside <- records$longitude >= e[1] & records$longitude <= e[2] &
-    records$latitude >= e[3] & records$latitude <= e[4]
-  records$run_fate[records$spatial & !inside] <- "outside_region"
+  inside <- (records$longitude >= e[1] & records$longitude <= e[2] &
+    records$latitude >= e[3] & records$latitude <= e[4]) %in% TRUE
+  records$run_fate[records$spatial & is.na(records$latitude + records$longitude)] <- "not_spatial"
+  records$run_fate[records$run_fate == "model" & !inside] <- "outside_region"
 
   h <- which(records$run_fate == "model" & records$type == "H")
   if (isTRUE(thin$enabled) && length(h) > thin$min_points) {

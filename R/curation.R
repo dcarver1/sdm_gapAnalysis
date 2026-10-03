@@ -170,10 +170,20 @@ name_flags <- c("unresolved_name", "excluded_name", "hybrid", "uncertain_identif
 #'   absent from the data or whose target concept is not in the index).
 apply_curation <- function(records, curation, index, reviewed = NULL) {
   eff <- effective_curation(curation)
+  # a decision is stale when its record has gone, or (for a reassignment)
+  # its target concept has; a stale reassignment does not cancel a removal or
+  # restore made on the same record
   known <- eff$record_id %in% records$record_id
-  valid_target <- is.na(eff$concept_id) | eff$concept_id %in% index$concept_id
-  stale <- eff[!known | !valid_target, ]
-  eff <- eff[known & valid_target, ]
+  bad_target <- !is.na(eff$concept_id) & !eff$concept_id %in% index$concept_id
+  gone <- eff[!known, ]
+  gone$reason <- rep("record not in the data", nrow(gone))
+  moved <- eff[known & bad_target, ]
+  moved$status <- rep(NA_character_, nrow(moved))
+  moved$reason <- rep("reassignment target not in the taxonomy index", nrow(moved))
+  stale <- rbind(gone, moved)
+  eff <- eff[known, ]
+  eff$concept_id[eff$concept_id %in% stale$concept_id & !eff$concept_id %in% index$concept_id] <- NA
+  eff <- eff[!is.na(eff$status) | !is.na(eff$concept_id), ]
 
   at <- match(records$record_id, eff$record_id)
   target <- eff$concept_id[at]

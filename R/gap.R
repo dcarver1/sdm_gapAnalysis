@@ -38,7 +38,19 @@ gap_scores <- function(taxon, counted, points, distribution, ecoregions, protect
   grs_ex <- quiet(GapAnalysis::GRSex(taxon, distribution, g_buffer))
   ers_ex <- quiet(GapAnalysis::ERSex(taxon, distribution, occ, g_buffer, ecoregions, id, limit))
   fcs_ex <- GapAnalysis::FCSex(taxon, srs_ex, grs_ex, ers_ex)
-  srs_in <- quiet(GapAnalysis::SRSin(taxon, distribution, occ, protected))
+  # SRSin is undefined when no point falls in the distribution, and
+  # GapAnalysis 2.1.0 stops with an error there. The run decides: leave it out
+  # (FCSin is then the mean of GRSin and ERSin) or count it as 0.
+  in_distribution <- sum(terra::extract(distribution, as.matrix(occ[c("longitude", "latitude")]))[[1]] %in% 1)
+  srs_in <- if (in_distribution > 0) {
+    quiet(GapAnalysis::SRSin(taxon, distribution, occ, protected))
+  } else {
+    list(results = dplyr::tibble(
+      Taxon = taxon, `Total Observations` = nrow(occ), `Total records in SDM` = 0,
+      `Records in Protected areas` = 0,
+      `SRS insitu` = if (identical(cfg$gap$srs_in_without_points, "zero")) 0 else NaN
+    ))
+  }
   grs_in <- quiet(GapAnalysis::GRSin(taxon, distribution, protected))
   ers_in <- quiet(GapAnalysis::ERSin(taxon, distribution, occ, protected, ecoregions, id, limit))
   fcs_in <- GapAnalysis::FCSin(taxon, srs_in, grs_in, ers_in)
@@ -74,4 +86,47 @@ gap_metrics <- function(gap) {
     row("points_in_distribution", gap$srs_in$results$`Total records in SDM`),
     row("points_protected", gap$srs_in$results$`Records in Protected areas`)
   )
+}
+
+#' Layers and tables that show where the gaps are
+#'
+#' For maps and the report only: the scores themselves come from
+#' `GapAnalysis`, and the gap ecoregions here are the ones it reports.
+#'
+#' Writes to `dir`:
+#' - `ecoregions.gpkg`: the ecoregions the distribution occupies, with the
+#'   distribution's area in each and whether each is an ex situ gap (no
+#'   germplasm buffer reaches it) or an in situ gap (no protected area in it);
+#' - `model_points.csv`: each model point, whether it lies in the
+#'   distribution, in a protected cell, and within a germplasm buffer.
+#'
+#' @param gap Result of `gap_scores()`.
+#' @param points Model points (data frame with coordinates).
+write_gap_layers <- function(dir, gap, points, distribution, ecoregions, protected, id_column) {
+  gap_ids <- function(x) if (inherits(x, "SpatVector")) x$id_column else x
+  eco <- terra::crop(ecoregions, distribution)
+  area <- terra::zonal(distribution * terra::cellSize(distribution, unit = "km"), eco,
+                       fun = "sum", na.rm = TRUE)[[1]]
+  eco <- eco[!is.na(area) & area > 0, ]
+  eco$eco_id <- eco[[id_column]][[1]]
+  eco$eco_name <- if ("ECO_NAME" %in% names(eco)) eco$ECO_NAME else as.character(eco$eco_id)
+  eco$distribution_km2 <- area[!is.na(area) & area > 0]
+  eco$ex_situ_gap <- eco$eco_id %in% gap_ids(gap$ers_ex$ecoGaps)
+  eco$in_situ_gap <- eco$eco_id %in% gap_ids(gap$ers_in$missingEcos)
+  terra::writeVector(eco[, c("eco_id", "eco_name", "distribution_km2", "ex_situ_gap", "in_situ_gap")],
+                     file.path(dir, "ecoregions.gpkg"), overwrite = TRUE)
+
+  xy <- as.matrix(points[c("longitude", "latitude")])
+  in_buffer <- rep(FALSE, nrow(points))
+  if (!is.character(gap$g_buffer$data)) {
+    v <- terra::vect(xy, crs = "EPSG:4326")
+    in_buffer <- terra::is.related(v, terra::aggregate(gap$g_buffer$data), "intersects")
+  }
+  readr::write_csv(data.frame(
+    points[c("record_id", "type", "longitude", "latitude")],
+    in_distribution = terra::extract(distribution, xy)[[1]] %in% 1,
+    protected = terra::extract(terra::crop(protected, distribution), xy)[[1]] %in% 1,
+    in_g_buffer = in_buffer
+  ), file.path(dir, "model_points.csv"))
+  invisible(dir)
 }

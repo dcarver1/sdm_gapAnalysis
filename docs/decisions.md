@@ -160,9 +160,29 @@ read-only reference).
     scores and classes; only the mean and SD of test AUC differed, in the
     sixth significant figure.
 
+34. **Fixes from the code review of 2026-10-02**: zero-record taxa score
+    SRSex = 0; ASD15 uses the sample SD; the 8-point minimum is checked after
+    points without predictor values drop out; upper-case variety names and
+    the author abbreviation "f." parse correctly; a stale reassignment no
+    longer cancels a removal; a run can read an existing occurrence table
+    (`occurrence.read_version`); missing decision logs no longer stop the
+    pipeline; failed or dropped taxa leave no old folder behind; a restore
+    cannot make a record without coordinates a model point; provenance
+    records uncommitted changes and more package versions; an empty model
+    map falls back to the buffer method.
+35. **SRSin with no point in the distribution**: GapAnalysis 2.1.0 stops with
+    an error. The workflow now handles it (`gap.srs_in_without_points`,
+    default leave it out of FCSin). Worth fixing upstream.
+36. **User choices are settings, never code** (user decision). The record
+    rules (living specimens, wild status, duplicates) moved from code into
+    `project.yml`; `create_project()` starts a project from a template in
+    which every unmade choice is `CHOOSE`, and `read_project()` refuses the
+    project until none is left. `docs/choices.md` lists every choice.
+
 ## Open
 
-- **HTML report per taxon and per run**: not built yet.
+- **Per-run HTML report**: not built yet (the per-taxon report is, in
+  `reports/taxon.Rmd`; it has not been checked in a browser by its author).
 - **Thinning and full correlation pruning** are implemented as switches, off
   by default; not yet evaluated in this repo.
 
@@ -183,6 +203,8 @@ read-only reference).
   whether the ~45 GB of layers are copied from the old repo or referenced in
   place.
 - **Genesys login** for non-interactive use needs a registered API client.
+- **Importing the old repo's model-data file** for `config/published.yml` is
+  not built.
 - **Old-repo conventions not in `GapAnalysis`**: the under-8-points buffer
   branch, exact cell-area sums, divide-by-3 when a component is missing. Each
   needs "move upstream" or "drop". Needs a function-by-function read of 2.1.0.

@@ -199,7 +199,7 @@ project_sdm <- function(fit, predictors, natural_area, dir) {
   }))
   threshold <- mean(fit$evaluation$threshold)
   median <- terra::median(folds, na.rm = TRUE)
-  stdev <- terra::stdev(folds, na.rm = TRUE)
+  stdev <- fold_sd(folds)
   files <- c(median = "sdm_median.tif", mean = "sdm_mean.tif", stdev = "sdm_stdev.tif",
              distribution = "distribution.tif")
   files <- stats::setNames(file.path(dir, files), names(files))
@@ -214,6 +214,10 @@ project_sdm <- function(fit, predictors, natural_area, dir) {
   list(files = files, threshold = threshold,
        asd15 = 100 * terra::global(stdev > 0.15, "mean", na.rm = TRUE)[[1]])
 }
+
+#' @describeIn model Standard deviation across fold projections: the sample
+#'   SD, as for the SD of test AUC (terra's default is the population SD).
+fold_sd <- function(folds) terra::stdev(folds, pop = FALSE, na.rm = TRUE)
 
 #' @describeIn model Validity rule: mean test AUC, its standard deviation
 #'   across folds, and ASD15, against the limits in `cfg$model$validity`.

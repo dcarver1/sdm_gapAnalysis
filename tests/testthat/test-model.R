@@ -1,26 +1,3 @@
-model_cfg <- function() {
-  list(seed = 1, run_id = "t",
-       model = list(min_points = 8, regmult = 1, fold_workers = 1,
-                    validity = list(auc_min = 0.7, auc_sd_max = 0.15, asd15_max = 10, on_fail = "flag")),
-       gap = list(g_buffer_km = 50, limit_by_points = FALSE, ecoregion_id = "ECO_ID"))
-}
-
-# A 6 x 6 degree world: `warm` rises to the east, `wet` to the north, and the
-# taxon lives in the warm east.
-toy_world <- function() {
-  grid <- terra::rast(nrows = 60, ncols = 60, xmin = 0, xmax = 6, ymin = 0, ymax = 6, crs = "EPSG:4326")
-  warm <- terra::init(grid, "x")
-  wet <- terra::init(grid, "y")
-  predictors <- c(warm, wet, warm * 2 + 1)
-  names(predictors) <- c("warm", "wet", "warm_copy")
-  ecoregions <- rbind(square(0, 3, 0, 6, "AAA"), square(3, 6, 0, 6, "AAA"))
-  ecoregions$ECO_ID <- c(1, 2)
-  set.seed(42)
-  presence <- data.frame(longitude = runif(120, 3.6, 5.9), latitude = runif(120, 0.2, 5.8),
-                         type = rep(c("G", "H"), c(4, 116)))
-  list(predictors = predictors, ecoregions = ecoregions, presence = presence)
-}
-
 test_that("correlated predictors are dropped in order of importance", {
   set.seed(1)
   a <- rnorm(200); b <- rnorm(200)
@@ -81,6 +58,20 @@ test_that("the model stage fits, projects and validates on a toy world", {
                     m$value[m$metric %in% c("GRSex", "ERSex", "SRSin", "GRSin", "ERSin")] <= 100))
   expect_equal(value("FCSc_mean"), mean(c(value("FCSex"), value("FCSin"))))
   expect_true(m$class[m$metric == "FCSc_mean"] %in% c("UP", "HP", "MP", "LP"))
+
+  # the map layers agree with what GapAnalysis counted
+  pts <- cbind(record_id = paste0("r", seq_len(nrow(w$presence))), w$presence)
+  eco_named <- w$ecoregions
+  eco_named$ECO_NAME <- c("West", "East")
+  write_gap_layers(dir, gap, pts, distribution, eco_named, protected, "ECO_ID")
+  eco <- terra::vect(file.path(dir, "ecoregions.gpkg"))
+  expect_equal(nrow(eco), value("ecoregions_in_distribution"))
+  expect_equal(sum(!eco$ex_situ_gap), value("ecoregions_in_g_buffer"))
+  expect_equal(sum(!eco$in_situ_gap), value("ecoregions_protected"))
+  mp <- utils::read.csv(file.path(dir, "model_points.csv"))
+  expect_equal(sum(mp$in_distribution), value("points_in_distribution"))
+  expect_equal(sum(mp$in_distribution & mp$protected), value("points_protected"))
+  expect_true(all(mp$in_g_buffer[mp$type == "G"]))
 
   buffer <- terra::rast(buffer_distribution(points[1:3], whole, w$predictors[[1]], 50,
                                             file.path(dir, "buffer.tif")))
