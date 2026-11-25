@@ -287,6 +287,13 @@ read-only reference).
   8. Correct for sampling bias (background where the genus has been
      recorded, or thinning).
 
+- **Further modelling changes proposed 2026-11-25**, to test after the eight
+  above (see `docs/status.md`; none is built, none is agreed): 9. tune
+  regularisation and feature classes per taxon; 10. ensembles of small
+  models for taxa with about 10 to 30 points; 11. drop VSURF for a short
+  fixed predictor set; 12. a second algorithm as a check. `maxnet` stays
+  the default algorithm.
+
 - **Small taxa are over-fitted** under the published pruning rule (13
   predictors for 16 points in jaegeriana) and an invalid model is still
   scored. Decide on full pruning, a predictor cap, and `on_fail: buffer`.

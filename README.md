@@ -79,6 +79,7 @@ docs/workflow.md      how the steps fit together (diagrams)
 docs/choices.md       every choice a project or run makes
 docs/modelling_review.md   review of the modelling stage, with evidence and recommendations
 projects/_template/   the template create_project() copies
+docs/status.md        where the work stands
 docs/decisions.md     design decisions and open questions
 docs/regression_published.md   the regression against the published Vitis results
 docs/gapanalysis_candidates.md  proposals for the GapAnalysis package, for its maintainer
