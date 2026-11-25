@@ -49,7 +49,7 @@ fetch_genesys <- function(project) {
   # not for length-one input.
   filters <- list(taxonomy = list(genus = as.list(q$genus)))
   if (length(q$species)) filters$taxonomy$species <- as.list(unlist(q$species))
-  accessions <- genesysr::get_accessions(filters, fields = genesysr::SELECT_ALL_FIELDS)
+  accessions <- genesys_accessions(filters)
 
   date <- format(Sys.Date(), "%Y%m%d")
   dir <- file.path("inputs", "occurrence", "genesys")
@@ -67,4 +67,39 @@ fetch_genesys <- function(project) {
     query = jsonlite::toJSON(q, auto_unbox = TRUE),
     notes = paste(nrow(accessions), "accessions")
   )
+}
+
+#' Request passport data from Genesys and parse it without loss
+#'
+#' `genesysr::get_accessions()` parses the tab-separated reply with quoting
+#' on, so one unbalanced quote in a free-text field (remarks, collecting
+#' site) silently swallows every row up to the next quote. This makes the
+#' same request and parses with quoting off, then checks that every line of
+#' the reply became a row.
+#' @param filters Genesys filter list.
+#' @return Data frame of accessions, all columns character.
+genesys_accessions <- function(filters) {
+  pages <- list()
+  page <- 0
+  repeat {
+    reply <- genesysr:::.postForm(
+      path = genesysr::api2_url("/acn/query"), query = list(p = page, l = 100000),
+      accept = "text/csv,*/*", mcpd = "true",
+      filter = jsonlite::toJSON(filters, auto_unbox = TRUE),
+      select = genesysr:::.fieldsToSelect(genesysr::SELECT_ALL_FIELDS)
+    )
+    if (!nzchar(trimws(reply))) break
+    rows <- readr::read_tsv(I(reply), col_types = readr::cols(.default = "c"), quote = "",
+                            na = "", show_col_types = FALSE, progress = FALSE)
+    lines <- length(strsplit(sub("\n+$", "", reply), "\n")[[1]]) - 1
+    if (nrow(rows) != lines) {
+      stop("Genesys reply has ", lines, " lines but parsed to ", nrow(rows), " rows.", call. = FALSE)
+    }
+    if (!nrow(rows)) break
+    pages[[length(pages) + 1]] <- rows
+    page <- page + 1
+  }
+  accessions <- as.data.frame(do.call(rbind, pages))
+  if (anyDuplicated(accessions$UUID)) stop("Genesys returned duplicate accessions.", call. = FALSE)
+  accessions
 }

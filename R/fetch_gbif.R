@@ -12,6 +12,12 @@ gbif_predicate <- function(query) {
     if (!nrow(nb) || is.null(nb$usageKey)) {
       stop("GBIF backbone has no match for: ", n, call. = FALSE)
     }
+    # a name GBIF does not hold is matched to its genus or family, which
+    # would request every record of that group
+    if (identical(nb$matchType[1], "HIGHERRANK")) {
+      stop("GBIF has no taxon for '", n, "' (it matched only ", nb$scientificName[1],
+           "). List it under extra_verbatim_names instead.", call. = FALSE)
+    }
     data.frame(name = n, key = as.character(nb$usageKey[1]),
                matched = nb$scientificName[1], status = nb$status[1])
   }))

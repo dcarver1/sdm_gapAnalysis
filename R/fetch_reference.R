@@ -88,7 +88,8 @@ project_extent <- function(project) {
 #'
 #' WorldClim 2.1 (Fick & Hijmans 2017): the 19 bioclimatic variables, annual
 #' means of solar radiation, vapour pressure and wind speed, elevation, and
-#' slope and aspect derived from elevation. The global files are downloaded
+#' slope and aspect derived from elevation (with the sea taken as elevation 0,
+#' so coastal cells keep a value). The global files are downloaded
 #' to the temporary folder, cut to `region$extent`, and only the regional
 #' stack is kept and registered.
 #'
@@ -98,11 +99,14 @@ project_extent <- function(project) {
 #' @return The manifest row.
 fetch_worldclim <- function(project, res = 2.5,
                             base = "https://geodata.ucdavis.edu/climate/worldclim/2_1/base") {
+  # the way the stack is built; part of its identity, so a stack built by an
+  # earlier rule is never mistaken for this one
+  build <- "b2"
   extent <- project_extent(project)
   label <- if (res == 0.5) "30s" else paste0(res, "m")
   old <- options(timeout = 7200)
   on.exit(options(old))
-  layers <- function(var) {
+  layers <- function(var, pad = 0) {
     zip <- file.path(tempdir(), paste0("wc2.1_", label, "_", var, ".zip"))
     if (!file.exists(zip)) {
       utils::download.file(paste0(base, "/", basename(zip)), zip, mode = "wb", quiet = TRUE)
@@ -112,13 +116,19 @@ fetch_worldclim <- function(project, res = 2.5,
     if (length(files) > 1) {
       files <- files[order(as.integer(sub(".*_(\\d+)\\.tif$", "\\1", files)))]
     }
-    terra::crop(terra::rast(paste0("/vsizip/", zip, "/", files)), extent)
+    terra::crop(terra::rast(paste0("/vsizip/", zip, "/", files)), extent + pad)
   }
   bio <- layers("bio")
   names(bio) <- paste0("bio_", seq_len(terra::nlyr(bio)))
   monthly <- lapply(c("srad", "vapr", "wind"), function(var) terra::mean(layers(var)))
-  elevation <- layers("elev")
-  terrain <- terra::terrain(elevation, c("slope", "aspect"), unit = "radians")
+  # Slope and aspect need every neighbour of a cell. Elevation is therefore
+  # read a few cells beyond the region, and the sea is taken as elevation 0,
+  # so that coastal and edge cells keep a value; terrain is then cut back to
+  # land inside the region.
+  wide <- layers("elev", pad = 5 * terra::res(bio)[1])
+  terrain <- terra::terrain(terra::subst(wide, NA, 0), c("slope", "aspect"), unit = "radians")
+  elevation <- terra::crop(wide, extent)
+  terrain <- terra::mask(terra::crop(terrain, extent), elevation)
   # aspect is circular, so it enters as its north-south and east-west parts
   stack <- c(bio, terra::rast(monthly), elevation,
              terrain[["slope"]] * 180 / pi, cos(terrain[["aspect"]]), sin(terrain[["aspect"]]))
@@ -126,17 +136,19 @@ fetch_worldclim <- function(project, res = 2.5,
                     "aspect_ns", "aspect_ew")
 
   file <- file.path("inputs", "raster", "worldclim",
-                    paste0(project$name, "_wc2.1_", label, ".tif"))
+                    paste0(project$name, "_wc2.1_", label, "_", build, ".tif"))
   dir.create(dirname(file.path(data_root(), file)), recursive = TRUE, showWarnings = FALSE)
   # elevation is stored as integers; without an explicit type the whole
   # stack is written as integers and the decimals are lost
   terra::writeRaster(stack, file.path(data_root(), file), overwrite = FALSE,
                      datatype = "FLT4S", gdal = c("COMPRESS=DEFLATE", "PREDICTOR=3"))
   manifest_add(
-    file = file, input_id = paste0("worldclim_2.1_", label, "_", project$name), kind = "raster",
+    file = file, input_id = paste0("worldclim_2.1_", label, "_", project$name, "_", build),
+    kind = "raster",
     source = "worldclim", version = "2.1", doi = "10.1002/joc.5086",
     retrieved_by = "fetch_worldclim",
-    query = jsonlite::toJSON(list(res_arcmin = res, extent = as.vector(extent)), auto_unbox = TRUE),
+    query = jsonlite::toJSON(list(res_arcmin = res, extent = as.vector(extent), build = build),
+                             auto_unbox = TRUE),
     notes = paste0(terra::nlyr(stack), " layers cut from ", base)
   )
 }
@@ -148,6 +160,12 @@ fetch_worldclim <- function(project, res = 2.5,
 #' database as of the retrieval date. Kept: status Designated, Inscribed or
 #' Established, and realm Terrestrial or Coastal. Sites the database holds
 #' only as points are not included.
+#'
+#' @param simplify_deg Simplify outlines to this tolerance in degrees before
+#'   download. Use for large regions: a tolerance well below the predictor
+#'   cell size (0.005 for a 2.5 arc-minute grid) does not change which cell
+#'   centres are protected to any degree that matters, and cuts the download
+#'   many times over. `NULL` keeps full detail.
 #' @return The manifest row.
 fetch_protected_areas <- function(
     project,
@@ -155,7 +173,7 @@ fetch_protected_areas <- function(
                      "The_World_Database_of_Protected_Areas/FeatureServer/1/query"),
     where = paste("status IN ('Designated','Inscribed','Established')",
                   "AND realm IN ('Terrestrial','Coastal')"),
-    page_size = 500) {
+    simplify_deg = NULL, page_size = if (is.null(simplify_deg)) 500 else 2000) {
   extent <- as.vector(project_extent(project))
   fields <- "site_id,site_pid,name_eng,desig_eng,desig_type,iucn_cat,realm,status,status_yr,iso3,gis_area"
   query <- list(
@@ -164,6 +182,7 @@ fetch_protected_areas <- function(
     spatialRel = "esriSpatialRelIntersects", outFields = fields, outSR = 4326,
     orderByFields = "objectid", resultRecordCount = page_size, f = "geojson"
   )
+  if (!is.null(simplify_deg)) query$maxAllowableOffset <- simplify_deg
   pages <- list()
   offset <- 0
   repeat {
@@ -176,9 +195,11 @@ fetch_protected_areas <- function(
     page <- sf::st_read(tmp, quiet = TRUE)
     unlink(tmp)
     if (!nrow(page)) break
-    pages[[length(pages) + 1]] <- page
     offset <- offset + nrow(page)
-    if (nrow(page) < page_size) break
+    full <- nrow(page) == page_size
+    # simplifying can leave slivers with no area
+    pages[[length(pages) + 1]] <- page[!sf::st_is_empty(page), ]
+    if (!full) break
   }
   if (!length(pages)) stop("The WDPA service returned no polygons for the region.", call. = FALSE)
   polygons <- do.call(rbind, pages)
@@ -190,7 +211,8 @@ fetch_protected_areas <- function(
   manifest_add(
     file = file, input_id = paste0("wdpa_", project$name, "_", date), kind = "vector",
     source = "wdpa", version = date, retrieved_by = "fetch_protected_areas",
-    query = jsonlite::toJSON(list(where = where, extent = extent), auto_unbox = TRUE),
+    query = jsonlite::toJSON(list(where = where, extent = extent, simplify_deg = simplify_deg),
+                             auto_unbox = TRUE, null = "null"),
     notes = paste(nrow(polygons), "polygons from the UNEP-WCMC WDPA feature service")
   )
 }
