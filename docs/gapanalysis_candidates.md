@@ -21,6 +21,7 @@ Each example runs against the installed package with `terra` alone.
 | 5 | `SRSex` has a branch whose result is always overwritten | dead code, harmless | none | open |
 | 6 | `ERSex` names its ecoregion count "Ecoregions with records" | misleading name | none on scores | open |
 | 7 | One protected cell makes an ecoregion count as protected in `ERSin` (and one buffered cell as conserved in `ERSex`) | missing option (a minimum area or share) | × champinii: ERSin 66.7 or 100, FCSin UP or HP, combined HP or MP, depending on the seed | open |
+| 8 | A taxon with no model (no usable coordinates) is scored on SRS alone | missing option in 2.1.0; `noModel` in unreleased 2.1.1 | novogranatensis and, in the published run, rufotomentosa: FCSex equals SRSex instead of a third of it | open until released |
 
 ---
 
@@ -276,3 +277,42 @@ share of the taxon's distribution in the ecoregion, before the ecoregion
 counts. Taxa in few ecoregions are the ones exposed.
 
 **In this repo:** nothing; the scores are GapAnalysis's.
+
+## 8. A taxon with no model is scored on SRS alone
+
+Found 2026-11-25, audit of the old repo. Extends entry 3.
+
+**The old workflow** gives a taxon that has records but no usable
+coordinates a full set of scores: GRS and ERS are missing or 0, in situ
+scores are 0, and both final scores divide by 3
+(`fcs_exsitu(noModel = TRUE)`: `FCS = SRS / 3`; `fcs_insitu(noModel = TRUE)`;
+driver `run_round2_20260916.R`, the "no usable coordinates" branch).
+
+**GapAnalysis 2.1.0** has no path for such a taxon. `GRSex`, `ERSex` and the
+in situ functions need a distribution raster. If `FCSex` is given no GRS and
+ERS, the mean is taken over what is left (`FCSex.R` lines 73 to 75), so the
+final score equals SRSex.
+
+**Example.**
+
+```r
+library(GapAnalysis)
+occ <- data.frame(species = "t", latitude = NA_real_, longitude = NA_real_,
+                  type = c("G", "H", "H"))
+s <- SRSex("t", occ)                       # SRS exsitu 50
+FCSex("t", s, NULL, NULL)$`FCS exsitu`     # 50, class MP
+s$`SRS exsitu` / 3                         # 16.7, class UP: the old workflow
+```
+
+**Effect on real taxa.** Two Vitis taxa: novogranatensis (one record, no
+coordinates; SRSex 0, so 0 either way) and, in the published run,
+rufotomentosa (2 G records, no H, no coordinates: SRSex 100, so FCSex 33.3
+in the old workflow against 100 by the 2.1.0 mean).
+
+**Verdict.** A missing option in 2.1.0. The unreleased 2.1.1 adds
+`noModel` to `FCSex` and `FCSin` (GRS and ERS set to 0, mean of three) and
+`sdm = NULL` to `SRSin`, `ERSin` and `ERSex`, which is the old behaviour.
+
+**In this repo:** a taxon with no model points gets SRSex and no final
+scores (`method` `none`). Left as it is until a release has `noModel`; it is
+on the gaps list of `docs/old_repo_audit.md`.
