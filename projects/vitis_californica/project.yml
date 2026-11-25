@@ -35,7 +35,7 @@ region:
   extent: [-126, -113, 31, 47]   # xmin, xmax, ymin, ymax: California and Oregon
 
 layers:
-  predictors: worldclim_2.1_2.5m_vitis_californica
+  predictors: worldclim_2.1_2.5m_vitis_californica_b2
   ecoregions: resolve_ecoregions_2017
   protected_areas: wdpa_vitis_californica_20261002
   countries: ne_countries_10m_5.1.1

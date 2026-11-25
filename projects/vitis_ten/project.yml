@@ -1,0 +1,50 @@
+# Ten Vitis taxa chosen to differ in the ways that matter: size (16 to about
+# 2,900 georeferenced records), geography (California to Florida to Mexico),
+# two named hybrids, taxa with and without germplasm, and one (arizonica)
+# that receives records filed under an illegitimate homonym of another.
+# input_id values refer to manifest/inputs.csv.
+
+genus: Vitis
+family: Vitaceae
+
+taxonomy:
+  reference: wcvp
+  input_id: wcvp_2026-06-04
+  scope: [Vitis californica, Vitis arizonica, Vitis monticola, Vitis rupestris, Vitis palmata,
+          Vitis shuttleworthii, Vitis champinii, Vitis doaniana, Vitis nesbittiana,
+          Vitis jaegeriana]
+  overrides: overrides.csv
+
+sources:
+  gbif:
+    input_id: gbif_vitis_ten_0010590-260928105237408
+    query:
+      names: [Vitis californica, Vitis arizonica, Vitis monticola, Vitis rupestris,
+              Vitis palmata, Vitis shuttleworthii, Vitis champinii, Vitis doaniana,
+              Vitis nesbittiana, Vitis jaegeriana]
+      extra_verbatim_names: ["Vitis x champinii*", "Vitis × champinii*", "Vitis x doaniana*",
+                             "Vitis × doaniana*"]
+  genesys:
+    input_id: genesys_vitis_ten_20261005
+    query:
+      genus: Vitis
+      species: [californica, arizonica, monticola, rupestris, palmata, shuttleworthii,
+                champinii, doaniana, nesbittiana, jaegeriana]
+  grin:
+    input_id: grin_vitis_202306
+
+record_rules:                  # choices: see projects/_template/project.yml
+  gbif_living_specimen_type: G
+  grin_wild_status: [WILD]
+  genesys_not_wild_from_sampstat: 300
+  duplicate_priority: [grin, genesys, gbif]
+  duplicate_status_from: primary
+
+region:
+  extent: [-126, -66, 14, 50]   # xmin, xmax, ymin, ymax: the United States and Mexico
+
+layers:
+  predictors: worldclim_2.1_2.5m_vitis_ten_b2
+  ecoregions: resolve_ecoregions_2017
+  protected_areas: wdpa_vitis_ten_20261005
+  countries: ne_countries_10m_5.1.1

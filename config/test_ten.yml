@@ -1,0 +1,8 @@
+# Test run on ten Vitis taxa.
+
+run_id: test_ten
+project: vitis_ten
+
+occurrence:
+  version: test
+  overwrite: true    # a test table, rebuilt freely
