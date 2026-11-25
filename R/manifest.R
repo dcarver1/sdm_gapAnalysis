@@ -80,3 +80,10 @@ input_path <- function(input_id, path = "manifest/inputs.csv") {
   manifest <- read_manifest(path)
   file.path(data_root(), manifest$path[manifest$input_id == input_id])
 }
+
+#' Checksums of a project's spatial layers, as registered
+layer_checksums <- function(project, path = "manifest/inputs.csv") {
+  manifest <- read_manifest(path)
+  ids <- unlist(project$layers)
+  stats::setNames(manifest$sha256[match(ids, manifest$input_id)], ids)
+}

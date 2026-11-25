@@ -8,15 +8,23 @@
 library(targets)
 
 tar_source("R")
-# Seeds are derived from cfg$seed and the concept id, not from targets.
-# run_taxon() catches its own errors, so one taxon failing does not stop the
-# others; any other error stops the pipeline.
-tar_option_set(seed = NULL)
-
 run_file <- Sys.getenv("SDM_GAP_RUN", "config/default.yml")
-# read once here to choose the shape of the pipeline: build the occurrence
-# table from the sources, or read one already written
-read_version <- read_run_config(run_file)$occurrence$read_version
+# read once here to shape the pipeline: how many taxa run at once, and whether
+# the occurrence table is built from the sources or read as already written
+cfg_now <- read_run_config(run_file)
+read_version <- cfg_now$occurrence$read_version
+
+# Seeds are derived from cfg$seed and the concept id, not from targets, so a
+# taxon's result does not depend on which worker ran it or in what order.
+# run_taxon() catches its own errors, so one taxon failing does not stop the
+# others; any other error stops the pipeline. Only the per-taxon steps go to
+# the parallel workers; everything else runs in the main process.
+tar_option_set(
+  seed = NULL,
+  deployment = "main",
+  controller = crew::crew_controller_local(workers = cfg_now$compute$taxon_workers,
+                                           seconds_idle = 60)
+)
 
 config_targets <- list(
   # ---- configuration --------------------------------------------------
@@ -116,15 +124,21 @@ build_targets <- list(
 
 run_targets <- list(
   # ---- per-taxon run -------------------------------------------------
-  tar_target(protected_file, {manifest_file; protected_area_raster(project)},
+  # checksums of the layers the models use: a new download of something
+  # else (an occurrence source, say) does not refit any taxon by itself
+  tar_target(layer_state, {manifest_file; layer_checksums(project)}, error = "stop"),
+  tar_target(protected_file, {layer_state; protected_area_raster(project)},
              format = "file", error = "stop"),
   tar_target(concepts, unique(index$concept_id[index$model & index$relationship == "accepted"]),
              error = "stop"),
+  # one taxon's records: a taxon is refitted only when these change
+  tar_target(taxon_records, taxon_input(concepts, occurrence_table, index, cfg$taxonomy$rollup),
+             pattern = map(concepts), iteration = "list", error = "stop"),
   tar_target(
     taxon_result,
-    {manifest_file; protected_file
-     run_taxon(concepts, occurrence_table, index, project, cfg, protected_file)},
-    pattern = map(concepts), iteration = "list", error = "stop"
+    {layer_state; protected_file
+     run_taxon(taxon_records, project, cfg, protected_file)},
+    pattern = map(taxon_records), iteration = "list", error = "stop", deployment = "worker"
   ),
 
   # ---- run outputs ----------------------------------------------------
@@ -141,7 +155,7 @@ run_targets <- list(
      } else {
        file.path(run_dir(cfg$run_id), "failures.csv")
      }},
-    pattern = map(taxon_result), format = "file", error = "stop"
+    pattern = map(taxon_result), format = "file", error = "stop", deployment = "worker"
   )
 )
 

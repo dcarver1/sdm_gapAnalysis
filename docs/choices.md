@@ -56,6 +56,7 @@ unless noted.
 | `model.corr_pruning.full` | test every predictor for correlation, not just the top five | false |
 | `model.validity.*` | the limits of the validity rule | AUC > 0.7, SD < 0.15, ASD15 <= 10 % |
 | `model.validity.on_fail` | what an invalid model does: `flag` it, or use the `buffer` method | flag |
+| `compute.taxon_workers` | how many taxa are modelled at once (does not change results) | 6 |
 | `gap.g_buffer_km` | radius round germplasm sites for GRS and ERS ex situ | 50 |
 | `gap.limit_by_points` | restrict ERS to ecoregions holding points | false |
 | `gap.srs_in_without_points` | when no point falls in the distribution: leave SRSin out of FCSin (`exclude`) or count it as 0 (`zero`) | exclude |

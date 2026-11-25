@@ -22,10 +22,10 @@ taxonomy:
 model:
   min_points: 8      # fewer model points -> buffer method
   buffer_km: 50      # radius of the buffer method
-  background_max: 10000   # one background point per km2 of natural area, up to this
+  background_max: 10000   # one background cell per km2 of natural area, up to this
   regmult: 1         # maxnet regularisation multiplier
   # folds and feature classes follow the number of presences: see fit_sdm()
-  fold_workers: 4
+  fold_workers: 4    # folds fitted at once, per taxon
   thin:
     enabled: false   # published: off
     distance_km: 5
@@ -47,3 +47,7 @@ gap:
   ecoregion_id: ECO_ID   # RESOLVE Ecoregions 2017
   srs_in_without_points: exclude   # when no point falls in the distribution, SRSin is undefined:
                                    # exclude (FCSin = mean of GRSin and ERSin) | zero (count it as 0)
+
+compute:
+  taxon_workers: 6   # taxa modelled at once; each also uses fold_workers and the
+                     # variable-selection workers, so keep the product near the core count

@@ -16,44 +16,55 @@ NULL
 
 run_dir <- function(run_id) file.path(data_root(), "runs", run_id)
 
+#' @describeIn run_io One taxon's inputs: its name and its records (with
+#'   roll-up applied). The pipeline builds one per taxon, so a taxon is rerun
+#'   only when its own records change.
+taxon_input <- function(concept_id, occurrence, index, rollup = FALSE) {
+  list(
+    concept_id = concept_id,
+    taxon = index$concept_name[match(concept_id, index$concept_id)],
+    records = concept_records(occurrence, index, concept_id, rollup)
+  )
+}
+
 #' @describeIn run_io Model and score one taxon, writing its folder.
 #'
 #' The folder is built in a staging directory and renamed into place only
 #' when complete, so it is never part-written or mixed between runs. An error
 #' is caught and returned, so one taxon failing does not stop the others.
 #'
-#' @param concept_id Concept to run.
-#' @param occurrence Occurrence table.
-#' @param index Taxonomy index.
+#' @param input From `taxon_input()`.
 #' @param project Project list.
 #' @param cfg Run config.
 #' @param protected_file Path from `protected_area_raster()`.
 #' @return List: `concept_id`, `status` (`ok` | `error`), `message`,
-#'   `metrics` (`schema_metrics` rows), `record_fates`.
-run_taxon <- function(concept_id, occurrence, index, project, cfg, protected_file) {
-  taxon <- index$concept_name[match(concept_id, index$concept_id)]
+#'   `metrics` (`schema_metrics` rows), `record_fates`, `seconds`.
+run_taxon <- function(input, project, cfg, protected_file) {
+  concept_id <- input$concept_id
+  started <- Sys.time()
   dir <- file.path(run_dir(cfg$run_id), "taxa", concept_id)
   staging <- paste0(dir, ".writing")
   unlink(staging, recursive = TRUE)
   dir.create(staging, recursive = TRUE)
   result <- tryCatch(
-    run_taxon_steps(concept_id, taxon, occurrence, index, project, cfg, protected_file, staging),
+    run_taxon_steps(concept_id, input$taxon, input$records, project, cfg, protected_file, staging),
     error = function(e) list(status = "error", message = conditionMessage(e))
   )
+  seconds <- round(as.numeric(difftime(Sys.time(), started, units = "secs")))
   if (result$status == "error") {
     # no earlier result may stand beside this run's failure
     unlink(c(staging, dir), recursive = TRUE)
     return(list(concept_id = concept_id, status = "error", message = result$message,
-                metrics = NULL, record_fates = NULL))
+                metrics = NULL, record_fates = NULL, seconds = seconds))
   }
   unlink(dir, recursive = TRUE)
   file.rename(staging, dir)
   result$concept_id <- concept_id
+  result$seconds <- seconds
   result
 }
 
-run_taxon_steps <- function(concept_id, taxon, occurrence, index, project, cfg,
-                            protected_file, dir) {
+run_taxon_steps <- function(concept_id, taxon, records, project, cfg, protected_file, dir) {
   seed <- taxon_seed(cfg$seed, concept_id)
   predictors <- terra::rast(input_path(project$layers$predictors))
   ecoregions <- read_vector(project$layers$ecoregions)
@@ -61,8 +72,7 @@ run_taxon_steps <- function(concept_id, taxon, occurrence, index, project, cfg,
   extent <- project_extent(project)
   id_column <- cfg$gap$ecoregion_id
 
-  records <- record_sets(concept_records(occurrence, index, concept_id, cfg$taxonomy$rollup))
-  records <- run_fates(records, extent, cfg$model$thin, seed)
+  records <- run_fates(record_sets(records), extent, cfg$model$thin, seed)
   counted <- records[records$counted, ]
   points <- records[records$run_fate == "model", ]
   count_rows <- data.frame(
@@ -190,6 +200,11 @@ write_run <- function(cfg, project, results, occurrence_file) {
     concept_id = vapply(results[!ok], function(r) r$concept_id, character(1)),
     message = vapply(results[!ok], function(r) r$message, character(1))
   ), file.path(dir, "failures.csv"))
+  readr::write_csv(data.frame(
+    concept_id = vapply(results, function(r) r$concept_id, character(1)),
+    status = vapply(results, function(r) r$status, character(1)),
+    seconds = vapply(results, function(r) as.numeric(r$seconds), numeric(1))
+  ), file.path(dir, "timing.csv"))
   # folders of taxa this run did not produce (dropped from scope, or failed)
   # would otherwise sit beside its results
   kept <- vapply(results[ok], function(r) r$concept_id, character(1))

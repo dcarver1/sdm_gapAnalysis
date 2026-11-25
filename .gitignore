@@ -3,6 +3,7 @@
 .RData
 .Renviron
 _targets/
+_targets_*/
 renv/library/
 # data root (SDM_GAP_DATA_ROOT, default data/): never in git
 data/

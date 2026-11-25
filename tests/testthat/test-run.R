@@ -33,6 +33,10 @@ toy_run <- function(env = parent.frame()) {
   list(cfg = cfg, project = project, protected = protected_area_raster(project), world = w)
 }
 
+run_one <- function(occ, project, cfg, protected) {
+  run_taxon(taxon_input("vitis_californica", occ, test_index()), project, cfg, protected)
+}
+
 toy_occurrence <- function(xy, type = "H", concept = "vitis_californica") {
   n <- nrow(xy)
   data.frame(record_id = sprintf("gbif:%d", seq_len(n)), concept_id = rep(concept, n),
@@ -44,7 +48,7 @@ toy_occurrence <- function(xy, type = "H", concept = "vitis_californica") {
 test_that("a taxon with no records scores SRSex 0 and its report renders", {
   t <- toy_run()
   occ <- toy_occurrence(cbind(numeric(0), numeric(0)))
-  r <- run_taxon("vitis_californica", occ, test_index(), t$project, t$cfg, t$protected)
+  r <- run_one(occ, t$project, t$cfg, t$protected)
   expect_equal(r$status, "ok")
   expect_equal(r$metrics$method[1], "none")
   expect_equal(r$metrics$value[r$metrics$metric == "SRSex"], 0)
@@ -59,14 +63,14 @@ test_that("a taxon with no records scores SRSex 0 and its report renders", {
 test_that("fewer than 8 points, or 8 with one off the predictor grid, use the buffer method", {
   t <- toy_run()
   five <- toy_occurrence(cbind(c(4, 4.5, 5, 5.5, 4.2), c(1, 2, 3, 4, 5)), type = c("G", "H"))
-  r <- run_taxon("vitis_californica", five, test_index(), t$project, t$cfg, t$protected)
+  r <- run_one(five, t$project, t$cfg, t$protected)
   expect_equal(r$status, "ok")
   expect_equal(r$metrics$method[1], "buffer")
   expect_true(all(c("GRSex", "FCSc_mean") %in% r$metrics$metric))
 
   eight <- toy_occurrence(cbind(c(4, 4.5, 5, 5.5, 4.2, 4.8, 5.2, 5.95),
                                 c(1, 2, 3, 4, 5, 1.5, 2.5, 0.05)))
-  r <- run_taxon("vitis_californica", eight, test_index(), t$project, t$cfg, t$protected)
+  r <- run_one(eight, t$project, t$cfg, t$protected)
   expect_equal(r$status, "ok")
   expect_equal(r$metrics$method[1], "buffer")
   expect_match(r$message, "predictor values")
@@ -79,7 +83,7 @@ test_that("an invalid model falls back to the buffer when the run says so", {
   t$cfg$model$validity$on_fail <- "buffer"
   occ <- toy_occurrence(as.matrix(t$world$presence[c("longitude", "latitude")]),
                         type = t$world$presence$type)
-  r <- run_taxon("vitis_californica", occ, test_index(), t$project, t$cfg, t$protected)
+  r <- run_one(occ, t$project, t$cfg, t$protected)
   expect_equal(r$status, "ok")
   expect_equal(r$metrics$method[1], "buffer")
   expect_match(r$message, "model not valid")
@@ -102,8 +106,7 @@ test_that("a failure, or a taxon dropped from a run, leaves no earlier results b
   }
   broken <- t$project
   broken$layers$ecoregions <- "not_registered"
-  r <- run_taxon("vitis_californica", toy_occurrence(cbind(4, 1)), test_index(), broken,
-                 t$cfg, t$protected)
+  r <- run_one(toy_occurrence(cbind(4, 1)), broken, t$cfg, t$protected)
   expect_equal(r$status, "error")
   expect_false(dir.exists(old[1]))
   write.csv(toy_occurrence(cbind(4, 1)), "occurrence.csv", row.names = FALSE)
