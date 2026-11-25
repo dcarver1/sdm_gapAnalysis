@@ -1,17 +1,24 @@
 # Regression config: the published Vitis method, all switches off.
 # Baseline to reproduce: run09162026_1k in cwr_wildgrapes, taxa nesbittiana,
-# biformis, x doaniana, x champinii.
+# biformis, x doaniana, x champinii. See docs/regression_published.md.
 
 run_id: regression_published
-project: vitis
-# The occurrence table is meant to be the old repo's model-data file. Importing
-# that file is not built yet, so this config cannot run until it is.
+project: vitis_published
+# The occurrence table is the old repo's model-data file, written by
+#   import_legacy_model_data(read_project("vitis_published"), "legacy_run09162026")
 occurrence:
   read_version: legacy_run09162026
 
 taxonomy:
   rollup: [vitis_cinerea, vitis_aestivalis]   # the old driver lumped these varieties
+  only: [vitis_nesbittiana, vitis_biformis, vitis_x_doaniana, vitis_x_champinii]
 
 model:
   variable_selection:
     workers: 8       # as published
+
+gap:
+  ecoregion_id: ECO_ID_U   # TNC ecoregions, as published
+
+compute:
+  taxon_workers: 4

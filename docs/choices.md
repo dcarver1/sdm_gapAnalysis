@@ -50,6 +50,7 @@ unless noted.
 | `occurrence.coordinate_tests` | which CoordinateCleaner tests exclude records | all nine |
 | `occurrence.uncertainty_bands_km` | the advisory uncertainty bands | 1, 5, 10, 25 |
 | `taxonomy.rollup` | whether varieties' records also count toward their species | false (as GapAnalysis) |
+| `taxonomy.only` | concept ids to run, when a run should cover only some taxa | every modelled concept |
 | `model.min_points` | fewer model points than this uses the buffer method | 8 |
 | `model.buffer_km` | radius of the buffer method | 50 |
 | `model.thin.enabled` | thin dense reference points before modelling | false |

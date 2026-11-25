@@ -18,6 +18,7 @@ occurrence:
 
 taxonomy:
   rollup: false      # false | true | [parent concept ids]. GapAnalysis default: exact match
+  only: ~            # concept ids to run; ~ = every modelled concept
 
 model:
   min_points: 8      # fewer model points -> buffer method

@@ -270,14 +270,22 @@ buffer_distribution <- function(points, natural_area, template, buffer_km, file)
 #' @describeIn model Protected areas as a 1 / NA raster on the predictor grid
 #'   (a cell is protected when its centre falls in a polygon). Derived once
 #'   per project and resolution, written under `derived/` in the data root.
+#'   A project may instead register protected areas already rasterised: that
+#'   file is used as it is, and must be on the predictor grid.
 protected_area_raster <- function(project) {
   template <- terra::rast(input_path(project$layers$predictors))[[1]]
+  source <- input_path(project$layers$protected_areas)
+  if (grepl("\\.tiff?$", source, ignore.case = TRUE)) {
+    terra::compareGeom(terra::rast(source), template, stopOnError = TRUE,
+                       messages = TRUE)
+    return(source)
+  }
   file <- file.path(data_root(), "derived", project$name,
                     paste0("protected_", project$layers$protected_areas, "_on_",
                            project$layers$predictors, ".tif"))
   if (file.exists(file)) return(file)
   dir.create(dirname(file), recursive = TRUE, showWarnings = FALSE)
-  polygons <- terra::vect(input_path(project$layers$protected_areas))
+  polygons <- terra::vect(source)
   raster <- terra::rasterize(polygons, template, field = 1)
   names(raster) <- "protected"
   terra::writeRaster(raster, file, gdal = "COMPRESS=DEFLATE")

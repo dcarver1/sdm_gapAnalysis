@@ -87,6 +87,15 @@ fate_codes <- list(
     curator_restored  = "kept by a curator; overrides the automated excluding flags",
     curator_reassigned = "moved to another concept by a curator"
   ),
+  # set only by import_legacy_model_data(): the earlier workflow's point
+  # rules. Such a record still counts toward its taxon's totals; it is not a
+  # model point.
+  legacy = c(
+    legacy_same_coordinates     = "same coordinates and type as an earlier record of the taxon",
+    legacy_outside_bounds       = "outside the longitude or latitude bounds of the project's legacy rules",
+    legacy_no_admin_unit        = "falls in no administrative unit and the source states none",
+    legacy_outside_listed_range = "outside the administrative units listed for the taxon"
+  ),
   # run fates are written to the run folder (record_fates.csv), not here
   run = c(
     model             = "used as a model point",

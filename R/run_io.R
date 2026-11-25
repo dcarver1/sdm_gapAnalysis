@@ -16,6 +16,19 @@ NULL
 
 run_dir <- function(run_id) file.path(data_root(), "runs", run_id)
 
+#' @describeIn run_io The concepts a run models: every modelled, accepted
+#'   concept of the index, or only those named in `taxonomy$only`.
+run_concepts <- function(index, only = NULL) {
+  concepts <- unique(index$concept_id[index$model & index$relationship == "accepted"])
+  only <- unlist(only)
+  if (is.null(only)) return(concepts)
+  if (length(setdiff(only, concepts))) {
+    stop("taxonomy$only names concepts the index does not model: ",
+         paste(setdiff(only, concepts), collapse = ", "), call. = FALSE)
+  }
+  concepts[concepts %in% only]
+}
+
 #' @describeIn run_io One taxon's inputs: its name and its records (with
 #'   roll-up applied). The pipeline builds one per taxon, so a taxon is rerun
 #'   only when its own records change.

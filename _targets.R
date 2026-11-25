@@ -129,8 +129,7 @@ run_targets <- list(
   tar_target(layer_state, {manifest_file; layer_checksums(project)}, error = "stop"),
   tar_target(protected_file, {layer_state; protected_area_raster(project)},
              format = "file", error = "stop"),
-  tar_target(concepts, unique(index$concept_id[index$model & index$relationship == "accepted"]),
-             error = "stop"),
+  tar_target(concepts, run_concepts(index, cfg$taxonomy$only), error = "stop"),
   # one taxon's records: a taxon is refitted only when these change
   tar_target(taxon_records, taxon_input(concepts, occurrence_table, index, cfg$taxonomy$rollup),
              pattern = map(concepts), iteration = "list", error = "stop"),

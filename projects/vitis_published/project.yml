@@ -1,0 +1,44 @@
+# The published Vitis method, for the regression only (config/published.yml).
+# Records come from the earlier workflow's model-data file, imported with
+# import_legacy_model_data(); the layers are the ones that workflow used.
+# Nothing is fetched for this project. input_id values refer to
+# manifest/inputs.csv.
+
+genus: Vitis
+family: Vitaceae
+
+taxonomy:
+  reference: file          # the taxa are those of the model-data file
+  input_id: legacy_vitis_model_data_20260820_taxonomyOnly
+  scope: ~
+  overrides: overrides.csv
+
+sources: {}                # none: see `legacy`
+
+record_rules:              # required of every project; not applied to imported records
+  gbif_living_specimen_type: G
+  grin_wild_status: [WILD]
+  genesys_not_wild_from_sampstat: 300
+  duplicate_priority: [grin, genesys, gbif]
+  duplicate_status_from: primary
+
+legacy:
+  model_data: legacy_vitis_model_data_20260820_taxonomyOnly
+  drop_records:            # removed before any count, as the old driver did
+    - {taxon: Vitis shuttleworthii, longitude: -80.001483, reason: known bad point}
+  points:                  # the old driver's rules for choosing model points
+    one_per_coordinate: true
+    longitude_below: 0
+    latitude_below: 70
+    admin_units: legacy_ne_states_na
+    admin_ranges: legacy_vitis_fna_states_20261116
+    admin_range_countries: [USA, MEX, CAN]
+
+region:
+  extent: [-180, 0, -60, 84]   # the western hemisphere; the old workflow set no region
+
+layers:
+  predictors: legacy_biovar_1km          # WorldClim 2.1 at 30 arc-seconds, global, 25 layers
+  ecoregions: legacy_tnc_ecoregions      # TNC terrestrial ecoregions (id column ECO_ID_U)
+  protected_areas: legacy_wdpa_1km_202303   # already a raster on the predictor grid
+  countries: ne_countries_10m_5.1.1
