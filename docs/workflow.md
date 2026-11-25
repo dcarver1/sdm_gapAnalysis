@@ -169,7 +169,7 @@ flowchart LR
 | Step | Reads | Produces |
 |---|---|---|
 | `natural_area()` | model points, ecoregions | the ecoregions holding at least one point |
-| `background_points()`, `model_data()` | natural area, predictors | presence and background rows with predictor values |
+| `background_points()`, `model_data()` | natural area, predictors | presence rows, and background rows drawn from the area's grid cells, with predictor values |
 | `select_variables()` | model data | ranked predictors, correlated ones dropped |
 | `fit_sdm()` | model data, selected predictors | one maxnet model per fold, with evaluation |
 | `project_sdm()` | fold models, predictors | median, mean and SD maps; the distribution (1 / NA) |
@@ -224,16 +224,17 @@ planned refinement for genus-scale runs.
 
 ## Commands
 
+```r
+for (f in list.files("R", full.names = TRUE)) source(f)
+
+run_pipeline("config/test_californica.yml", "occurrence_file")   # preprocessing only
+run_pipeline("config/test_californica.yml")                      # table, models, scores, reports
+```
+
 ```sh
-# preprocessing only
-SDM_GAP_RUN=config/test_californica.yml Rscript -e 'targets::tar_make(occurrence_file)'
-
-# everything: table, models, scores, reports
-SDM_GAP_RUN=config/test_californica.yml Rscript -e 'targets::tar_make()'
-
 # curator review
 Rscript -e 'shiny::runApp("apps/curation", launch.browser = TRUE)'
-
-# the pipeline's own dependency graph, generated from the code
-SDM_GAP_RUN=config/test_californica.yml Rscript -e 'cat(targets::tar_mermaid(), sep = "\n")'
 ```
+
+Each run config has its own pipeline store, `_targets_<run_id>/`. Taxa are
+modelled several at a time (`compute.taxon_workers` in the run config).

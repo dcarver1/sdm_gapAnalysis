@@ -69,10 +69,12 @@ config/               default.yml (new defaults), published.yml (regression)
 apps/curation/        launcher for the curation app
 projects/vitis/       project.yml, overrides.csv, curation.csv (reviewed.csv is git-ignored)
 projects/vitis_californica/   single-species test project
+projects/vitis_small/         two small Mexican species (nesbittiana, jaegeriana)
 manifest/inputs.csv   one row per input file
 tests/                run_tests.R; testthat/ unit tests and regression fixtures
 docs/workflow.md      how the steps fit together (diagrams)
 docs/choices.md       every choice a project or run makes
+docs/modelling_review.md   review of the modelling stage, with evidence and recommendations
 projects/_template/   the template create_project() copies
 docs/decisions.md     design decisions and open questions
 ```
@@ -102,8 +104,9 @@ Each fetch prints a manifest row; put its `input_id` in the project's
 
 Preprocessing:
 
-```sh
-SDM_GAP_RUN=config/test_californica.yml Rscript -e 'targets::tar_make(occurrence_file)'
+```r
+for (f in list.files("R", full.names = TRUE)) source(f)
+run_pipeline("config/test_californica.yml", "occurrence_file")
 ```
 
 writes `data/occurrence/<project>/<version>/`:
@@ -124,9 +127,12 @@ writes `data/occurrence/<project>/<version>/`:
 
 Full run (occurrence table, then model and scores per taxon):
 
-```sh
-SDM_GAP_RUN=config/test_californica.yml Rscript -e 'targets::tar_make()'
+```r
+run_pipeline("config/test_californica.yml")
 ```
+
+Each run config keeps its own pipeline store (`_targets_<run_id>/`), so
+working on one project does not invalidate another.
 
 writes `data/runs/<run_id>/`:
 

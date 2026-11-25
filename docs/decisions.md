@@ -179,7 +179,64 @@ read-only reference).
     which every unmade choice is `CHOOSE`, and `read_project()` refuses the
     project until none is left. `docs/choices.md` lists every choice.
 
+37. **Ten-taxon test (2026-10-05)**, `projects/vitis_ten`, United States and
+    Mexico at about 5 km: all ten taxa ran. Changes it prompted:
+    - a taxon is refitted only when its own records, the model layers, the
+      run settings or the code change;
+    - each run config has its own pipeline store; `run_pipeline()` runs one;
+    - `fetch_gbif()` refuses a name GBIF matches only to a genus (it would
+      have requested the whole genus);
+    - `fetch_genesys()` parses the reply itself: `genesysr` lost 210 of 365
+      accessions to one unbalanced quote mark;
+    - protected-area downloads can be simplified for large regions.
+
+38. **Four modelling fixes applied (2026-10-05)**, each run separately on
+    the ten taxa to see its effect (runs kept in `data/runs/`:
+    `test_ten_baseline`, `test_ten_s1` to `_s3`, and `test_ten` as the final):
+    - **Taxa in parallel** (`compute.taxon_workers`, via `crew`): results
+      identical on all 350 metrics; 50 minutes down to 17.
+    - **Stratified folds**: presences and background are each split evenly.
+      Large taxa unchanged; small taxa steadier.
+    - **Background drawn from grid cells** that have every predictor,
+      weighted by cell area, without replacement: 17 minutes down to 8.
+      At most one background point per cell, so a small natural area gets
+      fewer than 10,000.
+    - **Slope and aspect at coasts** (`fetch_worldclim()` build `b2`): the
+      sea is taken as elevation 0 and elevation is read beyond the region
+      edge. Cells with climate but no terrain: 14,528 to 0.
+    Net effect against the baseline: nine taxa within 2 points on the
+    combined score; jaegeriana (16 points in 5 cells) moved from high to
+    urgent priority.
+39. **At least two predictors are always kept** after selection: maxnet
+    cannot fit one.
+
 ## Open
+
+- **Method changes awaiting a decision** (from the modelling review of
+  2026-10-05, `docs/modelling_review.md`, which holds the evidence). Kept
+  here so the list is not lost; none is applied:
+  1. Report spatial-block AUC and apply the validity rule to it.
+  2. One presence per grid cell; count the model minimum on distinct cells.
+  3. Send invalid models to the buffer method (`on_fail: buffer`).
+  4. Match model complexity to the data: feature classes by presence count
+     as Maxent does, and a cap on predictors relative to distinct presences.
+  5. Full correlation pruning; drop terrain layers at coarse resolution.
+  6. Require more than one or two points, or the expected range, before an
+     ecoregion joins the natural area.
+  7. Take the threshold from one model fitted to all the data, with folds
+     used only to evaluate.
+  8. Correct for sampling bias (background where the genus has been
+     recorded, or thinning).
+
+- **Small taxa are over-fitted** under the published pruning rule (13
+  predictors for 16 points in jaegeriana) and an invalid model is still
+  scored. Decide on full pruning, a predictor cap, and `on_fail: buffer`.
+- **Naturalised records outside the native range** (944 European rupestris
+  points) count as reference records. Applying the expected range would
+  exclude them.
+- **A taxon's result depends on the project region** where the box clips its
+  ecoregions (californica: 91,101 km2 in a California box, 113,893 km2 in a
+  continental one).
 
 - **Per-run HTML report**: not built yet (the per-taxon report is, in
   `reports/taxon.Rmd`; it has not been checked in a browser by its author).
