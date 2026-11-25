@@ -19,6 +19,8 @@ model:
 
 gap:
   ecoregion_id: ECO_ID_U   # TNC ecoregions, as published
+  limit_by_points: true    # as published: ERS counts only the ecoregions holding points
+  srs_in_without_points: zero   # as published: no point in the distribution scores SRSin 0
 
 compute:
   taxon_workers: 4

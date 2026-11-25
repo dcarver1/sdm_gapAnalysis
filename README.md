@@ -64,19 +64,24 @@ R/
   metrics.R           long metrics table, record sets per metric, run comparison
   run_io.R            atomic run folders
   report.R            renders reports/taxon.Rmd per taxon
+  legacy.R            imports the earlier workflow's model-data file as an occurrence table
 _targets.R            wiring only
 config/               default.yml (new defaults), published.yml (regression)
 apps/curation/        launcher for the curation app
 projects/vitis/       project.yml, overrides.csv, curation.csv (reviewed.csv is git-ignored)
 projects/vitis_californica/   single-species test project
 projects/vitis_small/         two small Mexican species (nesbittiana, jaegeriana)
+projects/vitis_ten/           ten taxa chosen to differ in size, range and data
+projects/vitis_published/     the published method on the old inputs, for the regression only
 manifest/inputs.csv   one row per input file
-tests/                run_tests.R; testthat/ unit tests and regression fixtures
+tests/                run_tests.R; testthat/ unit tests; regression/ the published-method regression
 docs/workflow.md      how the steps fit together (diagrams)
 docs/choices.md       every choice a project or run makes
 docs/modelling_review.md   review of the modelling stage, with evidence and recommendations
 projects/_template/   the template create_project() copies
 docs/decisions.md     design decisions and open questions
+docs/regression_published.md   the regression against the published Vitis results
+docs/gapanalysis_candidates.md  proposals for the GapAnalysis package, for its maintainer
 ```
 
 ## Use
@@ -169,3 +174,21 @@ records that are new or have moved to this taxon; earlier decisions and
 sign-offs are reapplied automatically. `review_summary.csv` shows progress.
 
 Tests: `Rscript tests/run_tests.R`
+
+## Regression against the published Vitis results
+
+Needs the old repository (read only) and the layers registered from it.
+
+```r
+for (f in list.files("R", full.names = TRUE)) source(f)
+import_legacy_model_data(read_project("vitis_published"), "legacy_run09162026")
+run_pipeline("config/published.yml")
+```
+
+```sh
+Rscript tests/regression/published_vitis.R        # published, rescored and pipeline values side by side
+Rscript tests/regression/published_projection.R   # the old models projected by this repo's code
+Rscript tests/regression/published_seed_spread.R 1 2 3 4 5   # run-to-run spread
+```
+
+Results and their reading are in `docs/regression_published.md`.

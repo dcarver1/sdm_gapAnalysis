@@ -182,3 +182,16 @@ test_that("a project with choices left unmade is refused", {
   expect_error(read_project("new", root), "record_rules.grin_wild_status")
   expect_true(file.exists(file.path(root, "projects", "new", "curation.csv")))
 })
+
+test_that("protected areas already rasterised on the predictor grid are used as they are", {
+  t <- toy_run()
+  terra::writeRaster(terra::rast(t$protected), "inputs/protected_grid.tif")
+  manifest_add("inputs/protected_grid.tif", "protected_grid", "raster", "toy")
+  project <- t$project
+  project$layers$protected_areas <- "protected_grid"
+  expect_equal(protected_area_raster(project), input_path("protected_grid"))
+  terra::writeRaster(terra::aggregate(terra::rast(t$protected), 2), "inputs/protected_coarse.tif")
+  manifest_add("inputs/protected_coarse.tif", "protected_coarse", "raster", "toy")
+  project$layers$protected_areas <- "protected_coarse"
+  expect_error(protected_area_raster(project))
+})

@@ -210,7 +210,57 @@ read-only reference).
 39. **At least two predictors are always kept** after selection: maxnet
     cannot fit one.
 
+40. **Published-method regression (2026-11-25)**, `docs/regression_published.md`:
+    - the old model-data file is imported by `import_legacy_model_data()`
+      as an occurrence table, the old driver's point rules becoming fates
+      (`legacy_*`: counted, not model points); rules and files are named in
+      the project, not in `R/`;
+    - the regression has its own project, `vitis_published`, on the old
+      layers (TNC ecoregions, March 2023 protected-area raster, the old
+      30 arc-second climate stack). `projects/vitis` is left for the fresh
+      three-source work, its region and layers still to choose;
+    - small old inputs are copied into the data root; the 18.6 GB climate
+      stack is a link into the old repo. Provisional, until the data
+      location is decided;
+    - a project may register protected areas as a raster on the predictor
+      grid; `taxonomy.only` limits a run to named concepts.
+41. **What the regression showed (2026-11-25)**, four baseline taxa:
+    records, GapAnalysis scores from the stored distribution rasters, and
+    the projection of the stored models are all identical to the published
+    run. The full pipeline gives final scores within 1.2 points in the main
+    run. Two things are not explained away: distributions of nesbittiana and
+    biformis 10 to 24 % larger than published in all six seeds, and
+    x champinii's in situ class resting on one protected cell.
+42. **The published scoring options** are `gap.limit_by_points: true` and
+    `gap.srs_in_without_points: zero`; `config/published.yml` sets both.
+    The defaults (`false`, `exclude`) are unchanged: see Open.
+43. **Proposals for GapAnalysis are kept in
+    `docs/gapanalysis_candidates.md`** (user decision, 2026-11-25), added as
+    found and listed first at every checkpoint. They are proposals for the
+    maintainer: nothing of the package's scoring is copied, patched or
+    reimplemented here, and the minimum version is raised only after a
+    release.
+44. **Scope (user decision, 2026-11-25)**: the Vitis paper stays entirely in
+    the old repo; this repo is for future genus-level assessments and has
+    one user for now. The API data capture (GBIF, Genesys, reference lists)
+    is the part to keep genus-agnostic, non-interactive and documented for
+    others later.
+
 ## Open
+
+- **Default scoring options** (from the regression): `gap.limit_by_points`
+  and `gap.srs_in_without_points` default to values that are not the
+  published behaviour. Decide with the 40-taxon run.
+- **Threshold shift against the published run**: on the old run's own data,
+  this repo's folds and threshold step give lower thresholds for three of
+  four taxa. Separate stratified folds from the deterministic tie-break.
+- **Seven taxa whose imported model points differ from the old run's**
+  (acerifolia, baileyana, lincecumii, munsoniana, rufotomentosa, simpsonii,
+  novogranatensis), and same-coordinate removal for the pooled species.
+  Settle before the 40-taxon run.
+- **`input_path()` verifies a checksum on every call**: 80 seconds for the
+  30 arc-second climate stack, several times per taxon.
+
 
 - **Method changes awaiting a decision** (from the modelling review of
   2026-10-05, `docs/modelling_review.md`, which holds the evidence). Kept
@@ -260,11 +310,10 @@ read-only reference).
   whether the ~45 GB of layers are copied from the old repo or referenced in
   place.
 - **Genesys login** for non-interactive use needs a registered API client.
-- **Importing the old repo's model-data file** for `config/published.yml` is
-  not built.
 - **Old-repo conventions not in `GapAnalysis`**: the under-8-points buffer
-  branch, exact cell-area sums, divide-by-3 when a component is missing. Each
-  needs "move upstream" or "drop". Needs a function-by-function read of 2.1.0.
+  branch and divide-by-3 when a component is missing each need "move
+  upstream" or "drop" (the audit; see `docs/gapanalysis_candidates.md`).
+  Exact cell-area sums: the regression found no difference from 2.1.0.
 - **Thinning method for large taxa** (spThin builds an all-pairs matrix).
 - **Default method switches** and validation order: correctness fixes first,
   then full correlation pruning, thinning, spatial-block CV. Nothing becomes a
