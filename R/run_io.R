@@ -99,7 +99,7 @@ run_taxon_steps <- function(concept_id, taxon, occurrence, index, project, cfg,
   method <- "buffer"
   reason <- "fewer model points than model$min_points"
   data <- if (nrow(points) >= cfg$model$min_points) {
-    model_data(points, background_points(area, cfg$model$background_max, seed), predictors)
+    model_data(points, background_points(area, predictors, cfg$model$background_max, seed), predictors)
   }
   # points in cells without predictor values drop out of the model data
   if (!is.null(data) && sum(data$presence == 1) < cfg$model$min_points) {

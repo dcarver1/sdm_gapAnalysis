@@ -29,14 +29,22 @@ natural_area <- function(points, ecoregions, id_column, extent) {
   terra::aggregate(area, by = id_column)
 }
 
-#' @describeIn model Random background points in the natural area: one per
-#'   square kilometre, up to `max_points`.
-background_points <- function(natural_area, max_points = 10000, seed = NULL) {
+#' @describeIn model Random background points: grid cells of the natural
+#'   area that have a value for every predictor, drawn without replacement
+#'   with probability proportional to cell area. One per square kilometre of
+#'   natural area, up to `max_points` and to the number of such cells. Each
+#'   point is a cell centre.
+#' @param predictors Predictor stack; defines the cells.
+background_points <- function(natural_area, predictors, max_points = 10000, seed = NULL) {
+  env <- terra::mask(terra::crop(predictors, natural_area), natural_area)
+  complete <- terra::app(env, "sum")   # NA wherever any predictor is NA
+  cells <- which(!is.na(terra::values(complete)[, 1]))
+  if (!length(cells)) stop("The natural area holds no cell with predictor values.", call. = FALSE)
   area_km2 <- sum(terra::expanse(natural_area, unit = "km"))
-  n <- as.integer(min(max_points, floor(area_km2)))
+  n <- as.integer(min(max_points, floor(area_km2), length(cells)))
+  weight <- terra::values(terra::cellSize(complete, unit = "km"))[cells, 1]
   if (!is.null(seed)) set.seed(seed)
-  sample <- terra::spatSample(natural_area, size = n, method = "random")
-  xy <- terra::crds(sample)
+  xy <- terra::xyFromCell(complete, sample(cells, n, prob = weight))
   data.frame(longitude = xy[, 1], latitude = xy[, 2])
 }
 
@@ -79,7 +87,8 @@ prune_correlated <- function(x, threshold = 0.7, full = FALSE) {
 
 #' @describeIn model Variable selection: VSURF's thresholding step ranks the
 #'   predictors and drops the uninformative ones; correlation pruning then
-#'   removes redundant ones. Reproducible for a given seed and worker count.
+#'   removes redundant ones. At least two predictors are always kept, since
+#'   maxnet cannot fit one. Reproducible for a given seed and worker count.
 #' @return List: `variables` (kept, in order of importance) and `table` (every
 #'   ranked predictor with its importance and whether it was kept).
 select_variables <- function(data, predictor_names, cfg, seed) {
@@ -94,11 +103,21 @@ select_variables <- function(data, predictor_names, cfg, seed) {
   ranked <- predictor_names[vsurf$varselect.thres]
   kept <- prune_correlated(data[ranked], cfg$model$corr_pruning$threshold,
                            isTRUE(cfg$model$corr_pruning$full))
-  list(
-    variables = kept,
-    table = data.frame(variable = ranked, importance = vsurf$imp.varselect.thres,
-                       selected = ranked %in% kept)
-  )
+  table <- data.frame(variable = ranked, importance = vsurf$imp.varselect.thres,
+                      selected = ranked %in% kept)
+  # maxnet cannot fit a single predictor: the next most important is added
+  # back, even if it was dropped as correlated or ranked uninformative
+  if (length(kept) < 2) {
+    every <- predictor_names[vsurf$imp.mean.dec.ind]
+    kept <- utils::head(union(kept, c(ranked, every)), 2)
+    extra <- setdiff(kept, table$variable)
+    table <- rbind(table, data.frame(
+      variable = extra, importance = vsurf$imp.mean.dec[match(extra, every)],
+      selected = rep(TRUE, length(extra))
+    ))
+    table$selected <- table$variable %in% kept
+  }
+  list(variables = kept, table = table)
 }
 
 # Threshold from a ROC curve: the candidates are the points of maximum TSS
@@ -118,10 +137,9 @@ roc_threshold <- function(roc) {
 #'   classes follow the number of presences (8-12: 3 folds, linear + product;
 #'   13-25: 6 folds; more: 10 folds, linear + quadratic + product + hinge).
 #'   In each fold the training presences are also added to the background.
-#'   Folds are drawn over all rows; a draw leaving a fold without presences
-#'   in training or test is redrawn.
+#'   Folds are stratified: presences and background are each split evenly.
 #' @return List: `models`, `evaluation` (one row per fold), `fold`, `features`,
-#'   `variables`, `draws`. `NULL` below the minimum number of presences.
+#'   `variables`. `NULL` below the minimum number of presences.
 fit_sdm <- function(data, variables, cfg, seed) {
   loadNamespace("maxnet")
   n <- sum(data$presence == 1)
@@ -129,13 +147,14 @@ fit_sdm <- function(data, variables, cfg, seed) {
   k <- if (n <= 12) 3 else if (n <= 25) 6 else 10
   features <- if (n <= 12) "lp" else "lqph"
 
+  # folds are drawn within presences and within background, so every fold
+  # holds its share of each
   set.seed(seed)
-  for (draws in 1:10) {
-    fold <- sample(rep(seq_len(k), length.out = nrow(data)))
-    presences <- table(factor(fold[data$presence == 1], levels = seq_len(k)))
-    if (all(presences > 0) && all(presences < n)) break
+  fold <- integer(nrow(data))
+  for (class in c(1L, 0L)) {
+    rows <- which(data$presence == class)
+    fold[rows] <- sample(rep(seq_len(k), length.out = length(rows)))
   }
-  if (any(presences == 0)) stop("Could not draw folds with presences in every fold.", call. = FALSE)
 
   fit_fold <- function(i) {
     train <- data[fold != i, ]
@@ -179,7 +198,7 @@ fit_sdm <- function(data, variables, cfg, seed) {
   list(
     models = lapply(folds, `[[`, "model"),
     evaluation = do.call(rbind, lapply(folds, `[[`, "evaluation")),
-    fold = fold, features = features, variables = variables, draws = draws
+    fold = fold, features = features, variables = variables
   )
 }
 

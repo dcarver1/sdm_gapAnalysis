@@ -23,15 +23,24 @@ test_that("the model stage fits, projects and validates on a toy world", {
 
   whole <- natural_area(rbind(points, terra::vect(cbind(1, 1), crs = "EPSG:4326")),
                         w$ecoregions, "ECO_ID", terra::ext(0, 6, 0, 6))
-  set.seed(1)
-  background <- background_points(whole, max_points = 800)
+  background <- background_points(whole, w$predictors, max_points = 800, seed = 1)
   expect_equal(nrow(background), 800)
+  expect_equal(anyDuplicated(background), 0)   # distinct cells
+  expect_equal(background, background_points(whole, w$predictors, max_points = 800, seed = 1))
+  # a cell missing any predictor is never drawn, and a small area caps the count
+  holed <- w$predictors
+  holed[["wet"]][1:1800] <- NA
+  some <- background_points(whole, holed, max_points = 10000, seed = 1)
+  expect_equal(nrow(some), 1800)
+  expect_true(all(some$latitude < 3))
   data <- model_data(w$presence, background, w$predictors)
   expect_equal(sum(data$presence), 120)
 
   fit <- fit_sdm(data, c("warm", "wet"), cfg, seed = 7)
   expect_equal(nrow(fit$evaluation), 10)
-  expect_true(all(fit$evaluation$n_test_presence > 0))
+  expect_true(all(fit$evaluation$n_test_presence == 12))   # 120 presences, 10 folds, stratified
+  small <- fit_sdm(data[c(1:16, 200:700), ], c("warm", "wet"), cfg, seed = 7)
+  expect_true(all(small$evaluation$n_test_presence %in% 2:3))  # 16 presences, 6 folds
   expect_gt(mean(fit$evaluation$auc_test), 0.8)
   expect_equal(fit_sdm(data, c("warm", "wet"), cfg, seed = 7)$evaluation, fit$evaluation)
   expect_null(fit_sdm(data[c(1:5, 200:400), ], c("warm", "wet"), cfg, seed = 7))
