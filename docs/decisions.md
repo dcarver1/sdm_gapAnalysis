@@ -246,6 +246,15 @@ read-only reference).
     is the part to keep genus-agnostic, non-interactive and documented for
     others later.
 
+45. **Old repository audited (2026-11-25)**, `docs/old_repo_audit.md`:
+    `global.R`, the driver and the 53 files of `R2/`, read only. It holds
+    the recommendations (move upstream, keep as a setting, drop) for each
+    difference from GapAnalysis 2.1.0, and the list of what the old code
+    handles that this repo does not. The recommendations await the user's
+    decisions. Two old behaviours it brought out: thinning was coded but
+    never applied, and the buffer method counted cells without climate
+    values.
+
 ## Open
 
 - **Default scoring options** (from the regression): `gap.limit_by_points`

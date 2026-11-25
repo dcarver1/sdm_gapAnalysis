@@ -92,12 +92,12 @@ and the step is skipped.
 | `taxonRecords.R` 19 to 21 | *V. cinerea* and *V. aestivalis* pool the records of their named varieties |
 | `taxonRecords.R` 29 to 33 | one *V. shuttleworthii* record dropped by its longitude (-80.001483) |
 | `fnaFilter.R` 48; `global.R` | the state filter is enforced in USA, MEX and CAN only, with states of those three countries |
-| `fnaFilter.R` 27 to 29 | every taxon: points must lie west of 0 and south of 70 degrees |
+| `fnaFilter.R` 28 to 29 | every taxon: points must lie west of 0 and south of 70 degrees |
 | `data/source_data/FNA_stateClassification.csv` | the state lists themselves, edited by hand as the revision proceeds |
 | `ers_exsitu.R`, `ers_insitu.R`, `data_processing_functions.R` 95 to 98 | the TNC ecoregion id column `ECO_ID_U` |
-| `aggregateRuns.R` 40 to 88 | `taxonomyUpdateStatus`: every taxon listed by name against the run its result comes from |
+| `aggregateRuns.R` 39 to 88 | `taxonomyUpdateStatus`: every taxon listed by name against the run its result comes from |
 | `compileConservationData.R` 57 to 93; `runSummary_editsSGCK.Rmd` 67 to 100; `summaryDocForNoRecords.Rmd` 84, 103 | hand-written score rows for *V. rufotomentosa* and *V. novogranatensis* |
-| `aggregateRuns.R` 118 to 133 | an "unchanged" taxon's row is replaced by the published table where the run folder differs from it |
+| `aggregateRuns.R` 126 to 136 | an "unchanged" taxon's row is replaced by the published table where the run folder differs from it |
 
 ### In paths, names and reports (does not change scores)
 
@@ -120,12 +120,12 @@ and the step is skipped.
 
 | Where | What |
 |---|---|
-| `generateModelData.R` 19 to 40 | reference points are thinned to 5 km when a taxon has more than 50, and the result is then discarded: the next statement rebuilds the points from the unthinned set. Thinning has never applied |
+| `generateModelData.R` 20 to 40 | reference points are thinned to 5 km when a taxon has more than 50, and the result is then discarded: the next statement rebuilds the points from the unthinned set. Thinning has never applied |
 | `additionalAUCMeasures.R` | ASD15 is a proportion compared with 10, so that condition cannot fail (decision 32) |
-| `runMaxnet.R` 240 to 243 | the threshold is one candidate drawn at random |
-| `runMaxnet.R` 366 to 372 | a failed fit is retried up to ten times, silently, with new folds |
+| `runMaxnet.R` 234 | the threshold is one candidate drawn at random |
+| `runMaxnet.R` 375 | a failed fit is retried up to ten times, silently, with new folds |
 | `runMaxnet.R` 385 to 393 | on error the function returns `NA`; the driver tests `is.null()`, so the next step would stop the whole loop |
-| `runMaxnet.R` | training predictions use `terra::predict`, test predictions and projections `raster::predict` |
+| `runMaxnet.R` 181, 245, 359 | training predictions use `terra::predict`, test predictions and projections `raster::predict` |
 | driver, buffer branch | the buffer distribution includes cells that have no climate value (106 sea cells of 4,353 for *V. rubriflora*) |
 | `exportFeatures.R` | a step is skipped when its file exists, whatever has changed upstream. The fingerprint was added later to detect one such case, changed records |
 | `grabData.R` and `grabData_majorEdit.R` | both define `grabData()`. Which one runs depends on the sort order of the session's locale; on this machine (`en_US.UTF-8`) `grabData.R` is sourced last and wins |
@@ -160,7 +160,7 @@ and the step is skipped.
 | The priority-class thresholds (25, 50, 75) | `fcs_exsitu.R`, `fcs_insitu.R`, three times in `fcs_combined.R` |
 | The same plot built three times | `compileConservationData.R`, about 600 of its 730 lines |
 | Rows for the two taxa without scores | three files (section 2) |
-| The definitions text | `definitions.Rmd` says it is the one place to edit; four templates carry their own copy |
+| The definitions text | `definitions.Rmd` says it is the one place to edit; five templates carry their own copy |
 | `sigfig()`, `grabData()` | two files each |
 | `removeDuplicates()` | applied twice in a row to the same points |
 
@@ -226,7 +226,7 @@ reverse. Final classes are the same.
 | 14 | Readable predictor names in reports | `variableNames_072025.csv` | not checked | |
 | 15 | Step timings and peak memory per taxon | `writeTiming()` | seconds per taxon | |
 | 16 | Large distributions coarsened for the report maps | `grabData()` | not checked; the taxon report has not been viewed at 1 km | |
-| 17 | Sources beyond GBIF, Genesys and GRIN (WIEWS, UC Davis, botanic garden survey, publications) | `preprocessing/` | out of scope by decision 7 | 2,125 of 112,988 records in the old file |
+| 17 | Sources beyond GBIF, Genesys and GRIN (WIEWS, UC Davis, botanic garden survey, publications) | `preprocessing/` | out of scope by decision 7 | 1,365 of 112,988 records in the old file |
 | 18 | County-level maps and tables for the United States | `generateCountyMapSummaryTable.R` | none | United States only; excluded from sourcing in the old repo |
 | 19 | Null-model AUC | `runMaxnet()` | dropped by decision 32 | |
 
