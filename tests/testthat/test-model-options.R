@@ -112,3 +112,13 @@ test_that("a remembered checksum is reused until the file changes", {
   writeLines("two, and longer", file)
   expect_false(file_sha256(file) == first)
 })
+
+test_that("fork_lapply recomputes what a dead worker lost", {
+  parent <- Sys.getpid()
+  f <- function(i) {
+    if (i == 2 && Sys.getpid() != parent) tools::pskill(Sys.getpid(), tools::SIGKILL)
+    i * 10
+  }
+  expect_equal(fork_lapply(1:4, f, workers = 2), list(10, 20, 30, 40))
+  expect_true(dir.exists(tempdir()))
+})

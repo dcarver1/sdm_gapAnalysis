@@ -217,10 +217,7 @@ fit_sdm <- function(data, variables, cfg, seed, features = NULL, regmult = NULL)
     ))
   }
   workers <- min(k, cfg$model$fold_workers)
-  folds <- if (workers > 1) parallel::mclapply(seq_len(k), fit_fold, mc.cores = workers)
-           else lapply(seq_len(k), fit_fold)
-  failed <- vapply(folds, inherits, logical(1), what = "try-error")
-  if (any(failed)) stop("Fold ", which(failed)[1], " failed: ", folds[[which(failed)[1]]], call. = FALSE)
+  folds <- fork_lapply(seq_len(k), fit_fold, workers)
   # `model$threshold: full_model`: one model fitted to all the data gives
   # the distribution and its threshold; the folds then only evaluate
   full <- NULL
@@ -235,6 +232,21 @@ fit_sdm <- function(data, variables, cfg, seed, features = NULL, regmult = NULL)
     evaluation = do.call(rbind, lapply(folds, `[[`, "evaluation")),
     fold = fold, features = features, regmult = regmult, variables = variables, full = full
   )
+}
+
+#' @describeIn model `lapply` over forked workers that never returns less
+#'   than it was asked for: an element whose worker died or failed is
+#'   computed again in this process, where an error stops the run. (A worker
+#'   that dies returns nothing, with only a warning; a result silently
+#'   missing is worse than a slow one.)
+fork_lapply <- function(x, f, workers = 1) {
+  if (workers <= 1 || length(x) <= 1) return(lapply(x, f))
+  out <- suppressWarnings(parallel::mclapply(x, f, mc.cores = workers))
+  lost <- vapply(out, function(o) is.null(o) || inherits(o, "try-error"), logical(1))
+  out[lost] <- lapply(x[lost], f)
+  # a worker that died can take the session's temporary folder with it
+  tempdir(check = TRUE)
+  out
 }
 
 #' @describeIn model Project every fold over the natural area with

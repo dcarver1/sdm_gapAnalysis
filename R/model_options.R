@@ -102,7 +102,7 @@ spatial_block_auc <- function(data, variables, cfg, seed, features, regmult = cf
   }
   blocks <- sort(unique(block))
   workers <- min(length(blocks), cfg$model$fold_workers)
-  rows <- if (workers > 1) parallel::mclapply(blocks, one, mc.cores = workers) else lapply(blocks, one)
+  rows <- fork_lapply(blocks, one, workers)
   do.call(rbind, rows)
 }
 

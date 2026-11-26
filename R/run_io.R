@@ -101,6 +101,7 @@ run_taxon <- function(input, project, cfg, protected_file) {
 
 run_taxon_steps <- function(concept_id, taxon, records, project, cfg, protected_file, dir,
                             target = NULL) {
+  tempdir(check = TRUE)   # terra writes large intermediates here
   seed <- taxon_seed(cfg$seed, concept_id)
   predictors <- terra::rast(input_path(project$layers$predictors))
   ecoregions <- read_vector(project$layers$ecoregions)
