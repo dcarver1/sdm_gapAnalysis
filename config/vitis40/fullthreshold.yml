@@ -1,0 +1,7 @@
+# Change 7: distribution and threshold from one model fitted to all the data; folds only evaluate.
+
+extends: _base.yml
+run_id: vitis40_fullthreshold
+
+model:
+  threshold: full_model

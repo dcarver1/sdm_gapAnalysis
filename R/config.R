@@ -49,18 +49,32 @@ create_project <- function(name, root = ".") {
 #' Read a run config
 #'
 #' Run configs are layered on `config/default.yml`, so a run file states only
-#' what differs.
+#' what differs. A run file may name one other file with `extends`.
 #'
 #' @param path Path to a run config YAML.
 #' @return List of settings with defaults filled and validated.
 read_run_config <- function(path, default = "config/default.yml") {
-  cfg <- utils::modifyList(yaml::read_yaml(default), yaml::read_yaml(path),
-                           keep.null = TRUE)
+  run <- yaml::read_yaml(path)
+  cfg <- yaml::read_yaml(default)
+  # `extends: other.yml` (a file beside this one) is layered between the
+  # defaults and this file, so a family of runs states its shared settings once
+  if (!is.null(run$extends)) {
+    cfg <- utils::modifyList(cfg, yaml::read_yaml(file.path(dirname(path), run$extends)), keep.null = TRUE)
+    run$extends <- NULL
+  }
+  cfg <- utils::modifyList(cfg, run, keep.null = TRUE)
   missing <- c("run_id", "project")[vapply(cfg[c("run_id", "project")], is.null, logical(1))]
   if (length(missing)) {
     stop(path, " must set: ", paste(missing, collapse = ", "), call. = FALSE)
   }
   cfg
+}
+
+#' The files a run config is read from: the file itself and the one it
+#' `extends`, if any. The pipeline tracks both.
+run_config_files <- function(path) {
+  parent <- yaml::read_yaml(path)$extends
+  c(path, if (!is.null(parent)) file.path(dirname(path), parent))
 }
 
 #' Root of the external data folder

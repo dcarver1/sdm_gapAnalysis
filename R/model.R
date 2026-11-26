@@ -20,11 +20,19 @@ taxon_seed <- function(seed, concept_id) {
 #' @param ecoregions `terra` polygons.
 #' @param id_column Ecoregion id field.
 #' @param extent Project region.
-natural_area <- function(points, ecoregions, id_column, extent) {
+#' @param min_points Points an ecoregion must hold to join (`model$natural_area$min_points`).
+natural_area <- function(points, ecoregions, id_column, extent, min_points = 1) {
   ecoregions <- terra::crop(ecoregions, extent)
   hit <- terra::extract(ecoregions[, id_column], points)
   ids <- unique(stats::na.omit(hit[[id_column]]))
   if (!length(ids)) stop("No model point falls in an ecoregion.", call. = FALSE)
+  if (!is.null(min_points) && min_points > 1) {
+    # an ecoregion joins only with at least `min_points` points; if none
+    # has that many, the one with the most is used
+    n <- table(stats::na.omit(hit[[id_column]]))
+    ids <- names(n)[n >= min_points]
+    if (!length(ids)) ids <- names(n)[n == max(n)]
+  }
   area <- ecoregions[ecoregions[[id_column]][[1]] %in% ids, ]
   terra::aggregate(area, by = id_column)
 }
@@ -35,7 +43,8 @@ natural_area <- function(points, ecoregions, id_column, extent) {
 #'   natural area, up to `max_points` and to the number of such cells. Each
 #'   point is a cell centre.
 #' @param predictors Predictor stack; defines the cells.
-background_points <- function(natural_area, predictors, max_points = 10000, seed = NULL) {
+background_points <- function(natural_area, predictors, max_points = 10000, seed = NULL,
+                              target = NULL) {
   env <- terra::mask(terra::crop(predictors, natural_area), natural_area)
   complete <- terra::app(env, "sum")   # NA wherever any predictor is NA
   cells <- which(!is.na(terra::values(complete)[, 1]))
@@ -43,6 +52,8 @@ background_points <- function(natural_area, predictors, max_points = 10000, seed
   area_km2 <- sum(terra::expanse(natural_area, unit = "km"))
   n <- as.integer(min(max_points, floor(area_km2), length(cells)))
   weight <- terra::values(terra::cellSize(complete, unit = "km"))[cells, 1]
+  # background drawn where the genus has been recorded (see target_group_weights())
+  if (!is.null(target)) weight <- weight * terra::values(target_group_weights(target, complete))[cells, 1]
   if (!is.null(seed)) set.seed(seed)
   xy <- terra::xyFromCell(complete, sample(cells, n, prob = weight))
   data.frame(longitude = xy[, 1], latitude = xy[, 2])
@@ -93,6 +104,17 @@ prune_correlated <- function(x, threshold = 0.7, full = FALSE) {
 #'   ranked predictor with its importance and whether it was kept).
 select_variables <- function(data, predictor_names, cfg, seed) {
   workers <- cfg$model$variable_selection$workers
+  if (identical(cfg$model$variable_selection$method, "fixed")) {
+    # a set chosen beforehand, in the order given; correlated ones are still
+    # pruned, each against those before it
+    ranked <- intersect(unlist(cfg$model$variable_selection$fixed), predictor_names)
+    if (length(ranked) < 2) stop("variable_selection$fixed names fewer than two predictors.", call. = FALSE)
+    kept <- prune_correlated(data[ranked], cfg$model$corr_pruning$threshold, TRUE)
+    if (length(kept) < 2) kept <- ranked[1:2]
+    kept <- cap_predictors(kept, data, cfg)
+    return(list(variables = kept, table = data.frame(variable = ranked, importance = NA_real_,
+                                                     selected = ranked %in% kept)))
+  }
   old_kind <- RNGkind("L'Ecuyer-CMRG")
   on.exit(do.call(RNGkind, as.list(old_kind)))
   set.seed(seed)
@@ -103,6 +125,7 @@ select_variables <- function(data, predictor_names, cfg, seed) {
   ranked <- predictor_names[vsurf$varselect.thres]
   kept <- prune_correlated(data[ranked], cfg$model$corr_pruning$threshold,
                            isTRUE(cfg$model$corr_pruning$full))
+  kept <- cap_predictors(kept, data, cfg)
   table <- data.frame(variable = ranked, importance = vsurf$imp.varselect.thres,
                       selected = ranked %in% kept)
   # maxnet cannot fit a single predictor: the next most important is added
@@ -118,6 +141,14 @@ select_variables <- function(data, predictor_names, cfg, seed) {
     table$selected <- table$variable %in% kept
   }
   list(variables = kept, table = table)
+}
+
+# With `model$presences_per_predictor` set, at most one predictor per that
+# many presences is kept (never fewer than two), the most important first.
+cap_predictors <- function(kept, data, cfg) {
+  per <- cfg$model$presences_per_predictor
+  if (is.null(per)) return(kept)
+  utils::head(kept, max(2, floor(sum(data$presence == 1) / per)))
 }
 
 # Threshold from a ROC curve: the candidates are the points of maximum TSS
@@ -139,13 +170,17 @@ roc_threshold <- function(roc) {
 #'   In each fold the training presences are also added to the background.
 #'   Folds are stratified: presences and background are each split evenly.
 #' @return List: `models`, `evaluation` (one row per fold), `fold`, `features`,
-#'   `variables`. `NULL` below the minimum number of presences.
-fit_sdm <- function(data, variables, cfg, seed) {
+#'   `regmult`, `variables`, `full` (see `model$threshold`). `NULL` below the
+#'   minimum number of presences.
+#' @param features,regmult Feature classes and regularisation multiplier; by
+#'   default from the number of presences and the run config.
+fit_sdm <- function(data, variables, cfg, seed, features = NULL, regmult = NULL) {
   loadNamespace("maxnet")
   n <- sum(data$presence == 1)
   if (n < cfg$model$min_points) return(NULL)
   k <- if (n <= 12) 3 else if (n <= 25) 6 else 10
-  features <- if (n <= 12) "lp" else "lqph"
+  if (is.null(features)) features <- sdm_features(n, cfg$model$features)
+  if (is.null(regmult)) regmult <- cfg$model$regmult
 
   # folds are drawn within presences and within background, so every fold
   # holds its share of each
@@ -159,18 +194,9 @@ fit_sdm <- function(data, variables, cfg, seed) {
   fit_fold <- function(i) {
     train <- data[fold != i, ]
     test <- data[fold == i, ]
-    fit_data <- rbind(train, transform(train[train$presence == 1, ], presence = 0L))
-    fit <- function(classes) {
-      maxnet::maxnet(
-        p = fit_data$presence, data = fit_data[variables], regmult = cfg$model$regmult,
-        f = maxnet::maxnet.formula(fit_data$presence, fit_data[variables], classes = classes)
-      )
-    }
-    used <- features
-    model <- tryCatch(fit(features), error = function(e) {
-      used <<- "lp"
-      fit("lp")
-    })
+    fitted <- fit_maxnet(train, variables, features, regmult)
+    model <- fitted$model
+    used <- fitted$features
     predict_at <- function(d) as.numeric(stats::predict(model, d[variables], type = "logistic"))
     roc <- function(d, p) pROC::roc(d$presence, p, levels = c(0, 1), direction = "<", quiet = TRUE)
     roc_train <- roc(train, predict_at(train))
@@ -195,27 +221,72 @@ fit_sdm <- function(data, variables, cfg, seed) {
            else lapply(seq_len(k), fit_fold)
   failed <- vapply(folds, inherits, logical(1), what = "try-error")
   if (any(failed)) stop("Fold ", which(failed)[1], " failed: ", folds[[which(failed)[1]]], call. = FALSE)
+  # `model$threshold: full_model`: one model fitted to all the data gives
+  # the distribution and its threshold; the folds then only evaluate
+  full <- NULL
+  if (identical(cfg$model$threshold, "full_model")) {
+    model <- fit_maxnet(data, variables, features, regmult)$model
+    p <- as.numeric(stats::predict(model, data[variables], type = "logistic"))
+    roc <- pROC::roc(data$presence, p, levels = c(0, 1), direction = "<", quiet = TRUE)
+    full <- list(model = model, threshold = roc_threshold(roc)$threshold)
+  }
   list(
     models = lapply(folds, `[[`, "model"),
     evaluation = do.call(rbind, lapply(folds, `[[`, "evaluation")),
-    fold = fold, features = features, variables = variables
+    fold = fold, features = features, regmult = regmult, variables = variables, full = full
   )
 }
 
 #' @describeIn model Project every fold over the natural area with
 #'   `terra::predict`, summarise to median, mean and standard deviation, and
 #'   threshold the median (mean of the fold thresholds) to a map of 1 / NA.
-#'   Rasters are written to `dir`.
+#'   Rasters are written to `dir`. `workers` folds are projected at once.
 #' @return List: file paths, `threshold`, and `asd15`, the percentage of
 #'   cells whose standard deviation across folds exceeds 0.15.
-project_sdm <- function(fit, predictors, natural_area, dir) {
+project_sdm <- function(fit, predictors, natural_area, dir, workers = 1) {
   # the folds may have been fitted in forked workers, leaving maxnet (and its
   # predict method) unloaded in this process
   loadNamespace("maxnet")
   env <- terra::mask(terra::crop(predictors[[fit$variables]], natural_area), natural_area)
-  folds <- terra::rast(lapply(fit$models, function(model) {
-    terra::predict(env, model, type = "logistic", na.rm = TRUE)
-  }))
+  workers <- min(workers, length(fit$models))
+  if (workers > 1) {
+    # folds projected side by side: each worker reads the predictors from a
+    # file and writes its fold to one (double precision, so the values are
+    # those of the one-at-a-time route)
+    tmp <- tempfile("project_")
+    dir.create(tmp)
+    on.exit(unlink(tmp, recursive = TRUE), add = TRUE)
+    env_file <- file.path(tmp, "env.tif")
+    terra::writeRaster(env, env_file, datatype = "FLT8S")
+    fold_files <- file.path(tmp, sprintf("fold_%02d.tif", seq_along(fit$models)))
+    # separate R processes, not forks: a forked copy of a process that has
+    # GDAL open can wait for ever on a lock (seen: an 11-hour hang)
+    groups <- split(seq_along(fit$models), rep_len(seq_len(workers), length(fit$models)))
+    jobs <- lapply(groups, function(g) {
+      callr::r_bg(function(env_file, models, files) {
+        loadNamespace("maxnet")
+        for (i in seq_along(models)) {
+          terra::predict(terra::rast(env_file), models[[i]], type = "logistic", na.rm = TRUE,
+                         filename = files[i], wopt = list(datatype = "FLT8S"))
+        }
+        TRUE
+      }, args = list(env_file = env_file, models = fit$models[g], files = fold_files[g]),
+      supervise = TRUE)
+    })
+    on.exit(for (job in jobs) if (job$is_alive()) job$kill(), add = TRUE)
+    for (job in jobs) job$wait()
+    done <- vapply(jobs, function(job) isTRUE(tryCatch(job$get_result(), error = function(e) FALSE)),
+                   logical(1))
+    if (!all(done) || !all(file.exists(fold_files))) {
+      stop("Projecting the folds failed.", call. = FALSE)
+    }
+    folds <- terra::rast(fold_files)
+    env <- terra::rast(env_file)
+  } else {
+    folds <- terra::rast(lapply(fit$models, function(model) {
+      terra::predict(env, model, type = "logistic", na.rm = TRUE)
+    }))
+  }
   threshold <- mean(fit$evaluation$threshold)
   median <- terra::median(folds, na.rm = TRUE)
   stdev <- fold_sd(folds)
@@ -229,7 +300,14 @@ project_sdm <- function(fit, predictors, natural_area, dir) {
   write(median, files[["median"]], "median")
   write(terra::mean(folds, na.rm = TRUE), files[["mean"]], "mean")
   write(stdev, files[["stdev"]], "stdev")
-  write(terra::ifel(median > threshold, 1, NA), files[["distribution"]], "distribution")
+  distribution <- median > threshold
+  if (!is.null(fit$full)) {
+    threshold <- fit$full$threshold
+    full <- terra::predict(env, fit$full$model, type = "logistic", na.rm = TRUE)
+    write(full, file.path(dir, "sdm_full.tif"), "full")
+    distribution <- full > threshold
+  }
+  write(terra::ifel(distribution, 1, NA), files[["distribution"]], "distribution")
   list(files = files, threshold = threshold,
        asd15 = 100 * terra::global(stdev > 0.15, "mean", na.rm = TRUE)[[1]])
 }
@@ -241,10 +319,15 @@ fold_sd <- function(folds) terra::stdev(folds, pop = FALSE, na.rm = TRUE)
 #' @describeIn model Validity rule: mean test AUC, its standard deviation
 #'   across folds, and ASD15, against the limits in `cfg$model$validity`.
 #' @return One-row data frame: the three values, `valid`, and `reason`.
-assess_validity <- function(evaluation, asd15, cfg) {
+assess_validity <- function(evaluation, asd15, cfg, spatial = NULL) {
   limits <- cfg$model$validity
   atauc <- mean(evaluation$auc_test)
   stauc <- stats::sd(evaluation$auc_test)
+  # `validity$basis: spatial`: the rule is applied to the spatial-block AUCs
+  if (identical(limits$basis, "spatial") && !is.null(spatial) && sum(!is.na(spatial$auc)) >= 2) {
+    atauc <- mean(spatial$auc, na.rm = TRUE)
+    stauc <- stats::sd(spatial$auc, na.rm = TRUE)
+  }
   reasons <- c(
     if (atauc <= limits$auc_min) "low mean test AUC",
     if (stauc >= limits$auc_sd_max) "high SD of test AUC",

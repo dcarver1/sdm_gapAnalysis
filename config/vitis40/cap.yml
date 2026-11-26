@@ -1,0 +1,7 @@
+# Change 4b: at most one predictor per ten presences (never fewer than two).
+
+extends: _base.yml
+run_id: vitis40_cap
+
+model:
+  presences_per_predictor: 10

@@ -1,0 +1,8 @@
+# Change 5a: correlation pruning tests every predictor, not the top five.
+
+extends: _base.yml
+run_id: vitis40_fullprune
+
+model:
+  corr_pruning:
+    full: true

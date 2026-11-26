@@ -51,9 +51,11 @@ manifest_add <- function(file, input_id, kind, source, version = NA, doi = NA,
 #' Verify files against the manifest
 #'
 #' @param input_ids Ids to check; default all.
+#' @param full Read every file again instead of trusting a remembered
+#'   checksum (see `file_sha256()`).
 #' @return Data frame of input_id, status (ok | missing | changed). The
 #'   pipeline stops on anything but `ok`.
-manifest_verify <- function(input_ids = NULL, path = "manifest/inputs.csv") {
+manifest_verify <- function(input_ids = NULL, path = "manifest/inputs.csv", full = FALSE) {
   manifest <- read_manifest(path)
   if (!is.null(input_ids)) {
     unknown <- setdiff(input_ids, manifest$input_id)
@@ -62,13 +64,33 @@ manifest_verify <- function(input_ids = NULL, path = "manifest/inputs.csv") {
     }
     manifest <- manifest[manifest$input_id %in% input_ids, ]
   }
-  full <- file.path(data_root(), manifest$path)
-  status <- vapply(seq_along(full), function(i) {
-    if (!file.exists(full[i])) return("missing")
-    sha <- digest::digest(full[i], algo = "sha256", file = TRUE)
+  files <- file.path(data_root(), manifest$path)
+  status <- vapply(seq_along(files), function(i) {
+    if (!file.exists(files[i])) return("missing")
+    sha <- file_sha256(files[i], full)
     if (identical(sha, manifest$sha256[i])) "ok" else "changed"
   }, character(1))
   data.frame(input_id = manifest$input_id, status = status)
+}
+
+# Checksum of a file. Reading a large raster to hash it takes over a minute,
+# and inputs are resolved many times in a run, so a checksum is remembered
+# (in `.checksums.csv` in the data root) for as long as the file's size and
+# modification time stay the same. `full = TRUE` always reads the file.
+file_sha256 <- function(file, full = FALSE) {
+  cache <- file.path(data_root(), ".checksums.csv")
+  info <- file.info(file)
+  key <- paste(normalizePath(file), info$size, format(info$mtime, "%Y-%m-%d %H:%M:%OS3"), sep = "|")
+  known <- if (file.exists(cache)) {
+    tryCatch(utils::read.csv(cache, colClasses = "character"), error = function(e) NULL)
+  }
+  if (!full && !is.null(known) && key %in% known$key) return(known$sha256[match(key, known$key)])
+  sha <- digest::digest(file, algo = "sha256", file = TRUE)
+  row <- data.frame(key = key, sha256 = sha)
+  tryCatch(utils::write.table(row, cache, sep = ",", row.names = FALSE, append = file.exists(cache),
+                              col.names = !file.exists(cache), qmethod = "double"),
+           error = function(e) NULL)
+  sha
 }
 
 #' Resolve an input id to a file path, verifying its checksum

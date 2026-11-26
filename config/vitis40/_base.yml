@@ -1,0 +1,28 @@
+# Shared settings of the 40-taxon Vitis runs (docs/method_tests.md): the
+# published method at 30 arc-seconds, from the old model-data file, with the
+# spatial-block diagnostics switched on. Each run file in this folder extends
+# this one and changes one thing.
+
+project: vitis_published
+occurrence:
+  read_version: legacy_run09162026
+
+taxonomy:
+  rollup: [vitis_cinerea, vitis_aestivalis]   # the old driver lumped these varieties
+
+model:
+  spatial_cv: true     # diagnostics only: does not change a model or a score
+  fold_workers: 5
+  variable_selection:
+    workers: 8         # as published
+
+gap:
+  ecoregion_id: ECO_ID_U           # TNC ecoregions, as published
+  limit_by_points: true            # as published
+  srs_in_without_points: zero      # as published
+
+compute:
+  tiers:               # small taxa many at a time, the largest one at a time
+    - {max_points: 100, workers: 6}
+    - {max_points: 3000, workers: 3}
+    - {workers: 1}

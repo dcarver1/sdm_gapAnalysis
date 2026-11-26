@@ -1,0 +1,7 @@
+# Change 2: one presence per predictor cell; the model minimum is counted on distinct cells.
+
+extends: _base.yml
+run_id: vitis40_cell
+
+model:
+  one_per_cell: true

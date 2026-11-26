@@ -1,0 +1,7 @@
+# Change 4a: feature classes by number of presences, as Maxent's own defaults.
+
+extends: _base.yml
+run_id: vitis40_features
+
+model:
+  features: maxent

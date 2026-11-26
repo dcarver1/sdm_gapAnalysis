@@ -29,15 +29,36 @@ run_concepts <- function(index, only = NULL) {
   concepts[concepts %in% only]
 }
 
+#' @describeIn run_io The taxa of this pass: `SDM_GAP_ONLY` (set by
+#'   `run_pipeline()` for a tiered run), else `taxonomy$only`.
+run_only <- function(cfg) {
+  env <- Sys.getenv("SDM_GAP_ONLY", "")
+  if (nzchar(env)) strsplit(env, ",", fixed = TRUE)[[1]] else cfg$taxonomy$only
+}
+
 #' @describeIn run_io One taxon's inputs: its name and its records (with
 #'   roll-up applied). The pipeline builds one per taxon, so a taxon is rerun
 #'   only when its own records change.
-taxon_input <- function(concept_id, occurrence, index, rollup = FALSE) {
-  list(
+taxon_input <- function(concept_id, occurrence, index, rollup = FALSE, target_group = FALSE) {
+  input <- list(
     concept_id = concept_id,
     taxon = index$concept_name[match(concept_id, index$concept_id)],
     records = concept_records(occurrence, index, concept_id, rollup)
   )
+  # for a target-group background: the usable points of every taxon
+  if (isTRUE(target_group)) {
+    input$target <- occurrence[occurrence$fate %in% "kept", c("longitude", "latitude")]
+  }
+  input
+}
+
+#' @describeIn run_io The settings a taxon's result depends on: the run
+#'   config without what only decides how the run is carried out (workers,
+#'   which taxa), so that changing those refits nothing.
+run_settings <- function(cfg) {
+  cfg$compute <- NULL
+  cfg$taxonomy$only <- NULL
+  cfg
 }
 
 #' @describeIn run_io Model and score one taxon, writing its folder.
@@ -60,7 +81,8 @@ run_taxon <- function(input, project, cfg, protected_file) {
   unlink(staging, recursive = TRUE)
   dir.create(staging, recursive = TRUE)
   result <- tryCatch(
-    run_taxon_steps(concept_id, input$taxon, input$records, project, cfg, protected_file, staging),
+    run_taxon_steps(concept_id, input$taxon, input$records, project, cfg, protected_file, staging,
+                    input$target),
     error = function(e) list(status = "error", message = conditionMessage(e))
   )
   seconds <- round(as.numeric(difftime(Sys.time(), started, units = "secs")))
@@ -77,7 +99,8 @@ run_taxon <- function(input, project, cfg, protected_file) {
   result
 }
 
-run_taxon_steps <- function(concept_id, taxon, records, project, cfg, protected_file, dir) {
+run_taxon_steps <- function(concept_id, taxon, records, project, cfg, protected_file, dir,
+                            target = NULL) {
   seed <- taxon_seed(cfg$seed, concept_id)
   predictors <- terra::rast(input_path(project$layers$predictors))
   ecoregions <- read_vector(project$layers$ecoregions)
@@ -115,14 +138,17 @@ run_taxon_steps <- function(concept_id, taxon, records, project, cfg, protected_
   }
 
   point_vect <- terra::vect(points, geom = c("longitude", "latitude"), crs = "EPSG:4326")
-  area <- natural_area(point_vect, ecoregions, id_column, extent)
+  area <- natural_area(point_vect, ecoregions, id_column, extent, cfg$model$natural_area$min_points)
   terra::writeVector(area, file.path(dir, "natural_area.gpkg"), overwrite = TRUE)
 
   model_rows <- NULL
   method <- "buffer"
   reason <- "fewer model points than model$min_points"
-  data <- if (nrow(points) >= cfg$model$min_points) {
-    model_data(points, background_points(area, predictors, cfg$model$background_max, seed), predictors)
+  predictor_names <- setdiff(names(predictors), unlist(cfg$model$exclude_predictors))
+  presences <- model_presences(points, predictors, area, cfg)
+  data <- if (nrow(presences) >= cfg$model$min_points) {
+    model_data(presences, background_points(area, predictors, cfg$model$background_max, seed, target),
+               predictors)
   }
   # points in cells without predictor values drop out of the model data
   if (!is.null(data) && sum(data$presence == 1) < cfg$model$min_points) {
@@ -130,13 +156,18 @@ run_taxon_steps <- function(concept_id, taxon, records, project, cfg, protected_
     data <- NULL
   }
   if (!is.null(data)) {
-    selection <- select_variables(data, names(predictors), cfg, seed)
-    fit <- fit_sdm(data, selection$variables, cfg, seed)
-    projection <- project_sdm(fit, predictors, area, dir)
-    validity <- assess_validity(fit$evaluation, projection$asd15, cfg)
+    selection <- select_variables(data, predictor_names, cfg, seed)
+    tuned <- if (isTRUE(cfg$model$tune$enabled)) tune_sdm(data, selection$variables, cfg, seed)
+    fit <- fit_sdm(data, selection$variables, cfg, seed, tuned$features, tuned$regmult)
+    projection <- project_sdm(fit, predictors, area, dir, cfg$model$fold_workers)
+    spatial <- if (isTRUE(cfg$model$spatial_cv)) {
+      spatial_block_auc(data, selection$variables, cfg, seed, fit$features, fit$regmult)
+    }
+    validity <- assess_validity(fit$evaluation, projection$asd15, cfg, spatial)
     readr::write_csv(selection$table, file.path(dir, "variables.csv"))
     readr::write_csv(fit$evaluation, file.path(dir, "evaluation.csv"))
     readr::write_csv(validity, file.path(dir, "validity.csv"))
+    if (!is.null(tuned)) readr::write_csv(tuned$table, file.path(dir, "tuning.csv"))
     model_rows <- data.frame(
       metric = c("presences_in_model", "background_points", "variables_selected", "folds",
                  "threshold", "mean_test_auc", "sd_test_auc", "asd15", "model_valid"),
@@ -145,6 +176,20 @@ run_taxon_steps <- function(concept_id, taxon, records, project, cfg, protected_
                 validity$sd_test_auc, validity$asd15, as.numeric(validity$valid)),
       class = NA_character_
     )
+    if (!is.null(spatial)) {
+      readr::write_csv(spatial, file.path(dir, "spatial_blocks.csv"))
+      cells <- terra::cellFromXY(predictors, as.matrix(data[data$presence == 1, c("longitude", "latitude")]))
+      model_rows <- rbind(model_rows, data.frame(
+        metric = c("spatial_blocks", "spatial_auc_mean", "spatial_auc_min", "spatial_auc_sd",
+                   "random_auc_mean", "threshold_fold_min", "threshold_fold_max",
+                   "presence_cells", "regmult"),
+        value = c(sum(!is.na(spatial$auc)), mean(spatial$auc, na.rm = TRUE),
+                  suppressWarnings(min(spatial$auc, na.rm = TRUE)), stats::sd(spatial$auc, na.rm = TRUE),
+                  mean(fit$evaluation$auc_test), min(fit$evaluation$threshold),
+                  max(fit$evaluation$threshold), length(unique(cells)), fit$regmult),
+        class = c(rep(NA_character_, 8), fit$features)
+      ))
+    }
     method <- "sdm"
     reason <- validity$reason
     if (!validity$valid && identical(cfg$model$validity$on_fail, "buffer")) {

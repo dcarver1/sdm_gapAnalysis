@@ -1,0 +1,8 @@
+# Change 8: background drawn where the genus has been recorded.
+
+extends: _base.yml
+run_id: vitis40_targetgroup
+
+model:
+  background:
+    method: target_group

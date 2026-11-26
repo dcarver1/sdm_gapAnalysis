@@ -254,6 +254,26 @@ read-only reference).
     decisions. Two old behaviours it brought out: thinning was coded but
     never applied, and the buffer method counted cells without climate
     values.
+46. **Method changes are built as settings, all off (2026-11-26)**: one
+    presence per cell, feature classes by count, a cap on predictors, full
+    pruning (existing), a minimum of points per natural-area ecoregion, the
+    full-model threshold, target-group background, tuning of the
+    regularisation multiplier and feature classes, a fixed predictor set,
+    and validity on spatial-block AUC (`config/default.yml`, `docs/choices.md`).
+    With all of them off the four regression taxa give the same 144 metrics
+    as before the code was added. Each is run on the Vitis taxa as its own
+    config under `config/vitis40/`, against `vitis40_published`
+    (`tests/method_tests/`); none is a default (decision on defaults waits
+    for the user).
+47. **Provisional choices for the 40-taxon method runs (2026-11-26, made
+    while the user was away; to confirm)**: 1 km predictors (user decision);
+    records from the legacy model-data import, so the baseline is the
+    published points; the old 1 km layers referenced in place; 39 taxa (the
+    fortieth, cinerea var. tomentosa, has no records in the import); runs in
+    tiers by number of points so the largest taxa do not exhaust memory.
+48. **Folds are projected in separate R processes, not forks.** A forked
+    worker that calls GDAL can wait for ever on a lock (an 11-hour hang on
+    2026-11-25). Fold fitting still forks: it does not touch rasters.
 
 ## Open
 

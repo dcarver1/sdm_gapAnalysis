@@ -55,9 +55,21 @@ unless noted.
 | `model.buffer_km` | radius of the buffer method | 50 |
 | `model.thin.enabled` | thin dense reference points before modelling | false |
 | `model.corr_pruning.full` | test every predictor for correlation, not just the top five | false |
+| `model.one_per_cell` | keep one presence per predictor cell | false |
+| `model.features` | feature classes by number of presences: `published` (lp to 12, then lqph) or `maxent` (l under 10, q from 10, h from 15, p from 80) | published |
+| `model.presences_per_predictor` | cap the predictors at one per this many presences | no cap |
+| `model.exclude_predictors` | predictors never offered to selection | none |
+| `model.variable_selection.method` | `vsurf`, or `fixed` with the list in `fixed` | vsurf |
+| `model.natural_area.min_points` | points an ecoregion needs to join the natural area | 1 |
+| `model.background.method` | `uniform`, or `target_group` (weighted by where any taxon of the run was recorded) | uniform |
+| `model.threshold` | `fold_mean` (median of folds, mean fold threshold) or `full_model` (one model on all points) | fold_mean |
+| `model.tune.enabled` | choose regularisation and feature classes per taxon by spatial-block AUC | false |
+| `model.spatial_cv` | also report AUC on spatial blocks | false |
+| `model.validity.basis` | the AUCs the validity rule reads: `random` folds or `spatial` blocks | random |
 | `model.validity.*` | the limits of the validity rule | AUC > 0.7, SD < 0.15, ASD15 <= 10 % |
 | `model.validity.on_fail` | what an invalid model does: `flag` it, or use the `buffer` method | flag |
 | `compute.taxon_workers` | how many taxa are modelled at once (does not change results) | 6 |
+| `compute.tiers` | run taxa in passes by number of points, each with its own worker count (does not change results) | one pass |
 | `gap.g_buffer_km` | radius round germplasm sites for GRS and ERS ex situ | 50 |
 | `gap.limit_by_points` | restrict ERS to ecoregions holding points | false |
 | `gap.srs_in_without_points` | when no point falls in the distribution: leave SRSin out of FCSin (`exclude`) or count it as 0 (`zero`) | exclude |

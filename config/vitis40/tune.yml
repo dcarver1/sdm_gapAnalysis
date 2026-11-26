@@ -1,0 +1,8 @@
+# Change 9: regularisation and feature classes chosen per taxon by spatial-block AUC.
+
+extends: _base.yml
+run_id: vitis40_tune
+
+model:
+  tune:
+    enabled: true

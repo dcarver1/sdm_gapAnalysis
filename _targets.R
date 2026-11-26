@@ -13,6 +13,9 @@ run_file <- Sys.getenv("SDM_GAP_RUN", "config/default.yml")
 # the occurrence table is built from the sources or read as already written
 cfg_now <- read_run_config(run_file)
 read_version <- cfg_now$occurrence$read_version
+# run_pipeline() may override, for one pass, how many taxa run at once and
+# which taxa are run (large taxa are run fewer at a time)
+workers_now <- as.integer(Sys.getenv("SDM_GAP_WORKERS", cfg_now$compute$taxon_workers))
 
 # Seeds are derived from cfg$seed and the concept id, not from targets, so a
 # taxon's result does not depend on which worker ran it or in what order.
@@ -22,15 +25,15 @@ read_version <- cfg_now$occurrence$read_version
 tar_option_set(
   seed = NULL,
   deployment = "main",
-  controller = crew::crew_controller_local(workers = cfg_now$compute$taxon_workers,
+  controller = crew::crew_controller_local(workers = workers_now,
                                            seconds_idle = 60)
 )
 
 config_targets <- list(
   # ---- configuration --------------------------------------------------
-  tar_target(run_file_tracked, run_file, format = "file", error = "stop"),
+  tar_target(run_file_tracked, run_config_files(run_file), format = "file", error = "stop"),
   tar_target(default_file, "config/default.yml", format = "file", error = "stop"),
-  tar_target(cfg, read_run_config(run_file_tracked, default_file), error = "stop"),
+  tar_target(cfg, read_run_config(run_file_tracked[1], default_file), error = "stop"),
   tar_target(project_file, file.path("projects", cfg$project, "project.yml"),
              format = "file", error = "stop"),
   tar_target(project, {project_file; read_project(cfg$project)}, error = "stop"),
@@ -129,14 +132,18 @@ run_targets <- list(
   tar_target(layer_state, {manifest_file; layer_checksums(project)}, error = "stop"),
   tar_target(protected_file, {layer_state; protected_area_raster(project)},
              format = "file", error = "stop"),
-  tar_target(concepts, run_concepts(index, cfg$taxonomy$only), error = "stop"),
+  tar_target(concepts, run_concepts(index, run_only(cfg)), error = "stop",
+             cue = tar_cue(mode = "always")),
+  tar_target(settings, run_settings(cfg), error = "stop"),
   # one taxon's records: a taxon is refitted only when these change
-  tar_target(taxon_records, taxon_input(concepts, occurrence_table, index, cfg$taxonomy$rollup),
+  tar_target(taxon_records,
+             taxon_input(concepts, occurrence_table, index, settings$taxonomy$rollup,
+                         identical(settings$model$background$method, "target_group")),
              pattern = map(concepts), iteration = "list", error = "stop"),
   tar_target(
     taxon_result,
     {layer_state; protected_file
-     run_taxon(taxon_records, project, cfg, protected_file)},
+     run_taxon(taxon_records, project, settings, protected_file)},
     pattern = map(taxon_records), iteration = "list", error = "stop", deployment = "worker"
   ),
 

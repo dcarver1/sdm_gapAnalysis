@@ -1,0 +1,8 @@
+# Change 6: an ecoregion joins the natural area only with at least three points.
+
+extends: _base.yml
+run_id: vitis40_natarea
+
+model:
+  natural_area:
+    min_points: 3

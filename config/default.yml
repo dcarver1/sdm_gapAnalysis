@@ -25,6 +25,20 @@ model:
   buffer_km: 50      # radius of the buffer method
   background_max: 10000   # one background cell per km2 of natural area, up to this
   regmult: 1         # maxnet regularisation multiplier
+  features: published   # feature classes by number of presences: published | maxent (Maxent's defaults)
+  one_per_cell: false   # published: every model point is a presence; true: one per predictor cell
+  natural_area:
+    min_points: 1    # points an ecoregion must hold to join the natural area
+  background:
+    method: uniform  # uniform | target_group (drawn where the genus has been recorded)
+  exclude_predictors: []     # predictors left out of every model
+  presences_per_predictor: ~ # ~ = no cap; e.g. 10 keeps at most one predictor per ten presences
+  threshold: fold_mean       # fold_mean (published) | full_model (one model fitted to all the data)
+  spatial_cv: false          # also report test AUC with spatial blocks held out
+  tune:
+    enabled: false           # choose regmult and feature classes per taxon by spatial-block AUC
+    regmult: [1, 2, 4]
+    features: [l, lq, lqh, lqph]
   # folds and feature classes follow the number of presences: see fit_sdm()
   fold_workers: 4    # folds fitted at once, per taxon
   thin:
@@ -35,11 +49,14 @@ model:
     threshold: 0.7
     full: false      # published: only the top 5 predictors tested
   variable_selection:
+    method: vsurf    # vsurf (published) | fixed (the predictors listed under `fixed`, in that order)
+    fixed: []
     workers: 4
   validity:
     auc_min: 0.7
     auc_sd_max: 0.15
     asd15_max: 10    # percent of cells with SD across folds above 0.15
+    basis: random    # random (published: the random folds) | spatial (the spatial blocks)
     on_fail: flag    # flag (published: nothing acts on it) | buffer
 
 gap:
@@ -50,5 +67,6 @@ gap:
                                    # exclude (FCSin = mean of GRSin and ERSin) | zero (count it as 0)
 
 compute:
+  tiers: ~           # optional passes by taxon size, e.g. [{max_points: 500, workers: 6}, {workers: 1}]
   taxon_workers: 6   # taxa modelled at once; each also uses fold_workers and the
                      # variable-selection workers, so keep the product near the core count
