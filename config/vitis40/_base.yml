@@ -12,7 +12,7 @@ taxonomy:
 
 model:
   spatial_cv: true     # diagnostics only: does not change a model or a score
-  fold_workers: 5
+  fold_workers: 3
   variable_selection:
     workers: 8         # as published
 
@@ -23,6 +23,5 @@ gap:
 
 compute:
   tiers:               # small taxa many at a time, the largest one at a time
-    - {max_points: 100, workers: 6}
-    - {max_points: 3000, workers: 3}
-    - {workers: 1}
+    - {max_points: 100, workers: 4}
+    - {workers: 1}    # memory follows the size of the range, not the number of points

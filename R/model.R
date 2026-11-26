@@ -263,14 +263,17 @@ project_sdm <- function(fit, predictors, natural_area, dir, workers = 1) {
     # GDAL open can wait for ever on a lock (seen: an 11-hour hang)
     groups <- split(seq_along(fit$models), rep_len(seq_len(workers), length(fit$models)))
     jobs <- lapply(groups, function(g) {
-      callr::r_bg(function(env_file, models, files) {
+      callr::r_bg(function(env_file, models, files, share) {
         loadNamespace("maxnet")
+        # each process may plan for its share of memory only
+        terra::terraOptions(memfrac = 0.5 * share, progress = 0)
         for (i in seq_along(models)) {
           terra::predict(terra::rast(env_file), models[[i]], type = "logistic", na.rm = TRUE,
                          filename = files[i], wopt = list(datatype = "FLT8S"))
         }
         TRUE
-      }, args = list(env_file = env_file, models = fit$models[g], files = fold_files[g]),
+      }, args = list(env_file = env_file, models = fit$models[g], files = fold_files[g],
+                  share = 1 / workers),
       supervise = TRUE)
     })
     on.exit(for (job in jobs) if (job$is_alive()) job$kill(), add = TRUE)
