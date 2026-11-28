@@ -274,6 +274,19 @@ read-only reference).
 48. **Folds are projected in separate R processes, not forks.** A forked
     worker that calls GDAL can wait for ever on a lock (an 11-hour hang on
     2026-11-25). Fold fitting still forks: it does not touch rasters.
+49. **Method tests run (2026-11-26 to 28)**, `docs/method_tests.md`: the
+    baseline and five changes on all 39 taxa with records, four changes and
+    two seed repeats on a screening set of 16 (`config/vitis16/`; the user
+    asked for the smaller set to free the machine). Found: the published
+    validity rule passes all 36 models while 16 are below 0.7 on spatial
+    blocks; the seed alone moves a taxon's spatial-block AUC by 0.05 on
+    average, its area by up to 29 % and its score by up to 5 points; no
+    change tested gives a gain that can be told from that. No default was
+    changed. A screening set is for choosing what to test further; a
+    default still needs every taxon.
+50. **A result lost by a forked worker is recomputed, never dropped**
+    (`fork_lapply`): a worker that dies returns nothing with only a
+    warning, which silently removed two of riparia's spatial blocks.
 
 ## Open
 
@@ -351,9 +364,14 @@ read-only reference).
   upstream" or "drop" (the audit; see `docs/gapanalysis_candidates.md`).
   Exact cell-area sums: the regression found no difference from 2.1.0.
 - **Thinning method for large taxa** (spThin builds an all-pairs matrix).
-- **Default method switches** and validation order: correctness fixes first,
-  then full correlation pruning, thinning, spatial-block CV. Nothing becomes a
-  default until run on all 40 Vitis taxa.
+- **Defaults after the method tests** (`docs/method_tests.md`,
+  recommendations 1 to 6): validity on spatial blocks, and the limit and
+  consequence that go with it; whether to drop the four changes that showed
+  nothing; how to judge the natural-area minimum and target-group
+  background, which AUC cannot; the next test (several fits averaged, or
+  the ensemble of small models; simpler models), with at least three seeds
+  per setting. Nothing becomes a default until run on all Vitis taxa.
+- **Provisional choices of decision 47** await the user's confirmation.
 
 ## Test data
 

@@ -1,6 +1,6 @@
 # Status
 
-Updated 2026-11-25. A short account of where the work stands; the detail is
+Updated 2026-11-28. A short account of where the work stands; the detail is
 in the documents named.
 
 ## Done
@@ -10,9 +10,10 @@ in the documents named.
 | 0. Repository made safe | October work committed in five pieces; pushed to GitHub (`dcarver1/sdm_gapAnalysis`, public) | git history |
 | 1. Published-method regression | Records, GapAnalysis scores and projection identical to `run09162026_1k` for the four baseline taxa; full pipeline within 1.2 points on final scores in the main run | `docs/regression_published.md` |
 | 2. Audit of the old repository | Workflow, hard-coded taxa, dead code, manual steps, differences from GapAnalysis 2.1.0, gaps | `docs/old_repo_audit.md` |
+| 3 (part). Method tests | Baseline and five changes on all 39 taxa with records; four changes and two seed repeats on 16. No change gives a gain that can be told from the seed; the published validity rule passes every model | `docs/method_tests.md` |
 | Proposals for GapAnalysis | Eight entries, each with an example and its effect on real taxa | `docs/gapanalysis_candidates.md` |
 
-Tests: 177 pass. Nothing in `cwr_wildgrapes` or `~/work/GapAnalysis` was
+Tests: 211 pass. Nothing in `cwr_wildgrapes` or `~/work/GapAnalysis` was
 changed.
 
 ## Findings to keep in view
@@ -74,12 +75,13 @@ a default.
    section 4).
 2. Which of the 19 gaps to close (section 5). Gaps 12 and 13 need settling
    before a 40-taxon legacy run.
-3. For the full Vitis run: resolution; where the data root and layers live;
-   whether it starts from the old model-data file or from fresh GBIF,
-   Genesys and GRIN data.
-4. Whether changes 9 to 12 join the list to test.
+3. The provisional choices of decision 47 (legacy model-data import, old
+   layers in place, 39 taxa).
+4. The six recommendations of `docs/method_tests.md`: validity on spatial
+   blocks; what to drop; what to test next.
 
 ## Next
 
-Stage 3: the 40-taxon run with the published settings, then the method
-changes one at a time. Stage 4: a second genus.
+Stage 3, remaining: the next round of tests chosen from the recommendations
+(at least three seeds per setting, on the 16-taxon screening set), then any
+survivor on every taxon. Stage 4: a second genus. Nothing is running.
