@@ -421,17 +421,20 @@ if (has("variables.csv")) h3("Predictors")
 
 ```{r predictors, eval = has("variables.csv"), results = "asis"}
 variables <- utils::read.csv(file.path(taxon_dir, "variables.csv"))
-top <- max(variables$importance)
+# a fixed predictor set has no importance ranking: its rows show none
+variables$importance <- as.numeric(variables$importance)
+ranked <- !is.na(variables$importance)
+top <- if (any(ranked)) max(variables$importance, na.rm = TRUE) else 1
 rows <- lapply(seq_len(nrow(variables)), function(i) {
   v <- variables[i, ]
   tags$tr(
     class = if (v$selected) "" else "dropped",
-    title = paste0(predictor_label(v$variable), " (layer ", v$variable, "): importance ",
-                   signif(v$importance, 3),
+    title = paste0(predictor_label(v$variable), " (layer ", v$variable, "): ",
+                   if (is.na(v$importance)) "not ranked" else paste("importance", signif(v$importance, 3)),
                    if (v$selected) "; used in the model" else "; dropped as correlated with a more important predictor"),
     tags$td(predictor_label(v$variable)),
-    tags$td(class = "bar-cell", div(class = "bar", style = paste0("width:", 100 * v$importance / top, "%"))),
-    tags$td(class = "num", formatC(v$importance, format = "f", digits = 4)),
+    tags$td(class = "bar-cell", div(class = "bar", style = paste0("width:", if (is.na(v$importance)) 0 else 100 * v$importance / top, "%"))),
+    tags$td(class = "num", if (is.na(v$importance)) "" else formatC(v$importance, format = "f", digits = 4)),
     tags$td(if (v$selected) "Used" else "Dropped")
   )
 })
