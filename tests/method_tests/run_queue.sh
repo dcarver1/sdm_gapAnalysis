@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Run a list of 40-taxon configs one after another, each to its own log.
+# Run a list of method-test configs one after another, each to its own log.
+# Configs are read from config/vitis40, or the folder in SDM_GAP_CONFIG_DIR.
 #
 #   tests/method_tests/run_queue.sh <log dir> published cell features ...
 #
@@ -14,7 +15,7 @@ mkdir -p "$logs"
 for name in "$@"; do
   echo "$(date '+%F %T') start $name" >> "$logs/queue.log"
   timeout "${SDM_GAP_RUN_LIMIT:-16h}" Rscript -e 'for (f in list.files("R", full.names = TRUE)) source(f)' \
-          -e "run_pipeline('config/vitis40/$name.yml')" > "$logs/$name.log" 2>&1
+          -e "run_pipeline('${SDM_GAP_CONFIG_DIR:-config/vitis40}/$name.yml')" > "$logs/$name.log" 2>&1
   status=$?
   echo "$(date '+%F %T') end $name (exit $status)" >> "$logs/queue.log"
   # a run stopped at the time limit can leave its workers behind

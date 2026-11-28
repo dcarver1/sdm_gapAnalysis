@@ -1,0 +1,46 @@
+# Screening set for the method tests (docs/method_tests.md): 16 of the Vitis
+# taxa, chosen from the full baseline run to span poor to good spatial-block
+# AUC and small to mid-sized samples, without the five largest taxa (more
+# than half the run time and most of the memory). Settings are otherwise
+# those of config/vitis40/_base.yml. A change that looks worth it here still
+# has to run on every taxon before it can become a default.
+
+project: vitis_published
+occurrence:
+  read_version: legacy_run09162026
+
+taxonomy:
+  only:
+    - vitis_aestivalis_var_bicolor
+    - vitis_arizonica
+    - vitis_berlandieri
+    - vitis_biformis
+    - vitis_blancoi
+    - vitis_cinerea
+    - vitis_lincecumii
+    - vitis_monticola
+    - vitis_munsoniana
+    - vitis_nesbittiana
+    - vitis_palmata
+    - vitis_peninsularis
+    - vitis_rufotomentosa
+    - vitis_simpsonii
+    - vitis_x_champinii
+    - vitis_x_doaniana
+  rollup: [vitis_cinerea, vitis_aestivalis]   # the old driver lumped these varieties
+
+model:
+  spatial_cv: true     # diagnostics only: does not change a model or a score
+  fold_workers: 3
+  variable_selection:
+    workers: 8         # as published
+
+gap:
+  ecoregion_id: ECO_ID_U           # TNC ecoregions, as published
+  limit_by_points: true            # as published
+  srs_in_without_points: zero      # as published
+
+compute:
+  tiers:
+    - {max_points: 100, workers: 4}
+    - {workers: 2}

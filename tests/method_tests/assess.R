@@ -1,6 +1,11 @@
-# Compare each 40-taxon method-test run with the baseline.
+# Compare each method-test run with the baseline.
 #
-#   Rscript tests/method_tests/assess.R [baseline]     (default vitis40_published)
+#   Rscript tests/method_tests/assess.R [baseline] [set]
+#
+# baseline: default vitis40_published. set: a config folder such as
+# config/vitis16 whose _base.yml lists taxa in taxonomy$only; every run
+# (vitis40_* and vitis16_*) is then compared on those taxa only, and the
+# output goes to runs/vitis16_assessment/.
 #
 # Reads metrics.csv and timing.csv of every run named vitis40_* in the data
 # root and writes, under runs/vitis40_assessment/:
@@ -12,8 +17,10 @@ for (f in list.files("R", full.names = TRUE)) source(f)
 args <- commandArgs(trailingOnly = TRUE)
 baseline <- if (length(args)) args[1] else "vitis40_published"
 root <- file.path(data_root(), "runs")
-runs <- list.files(root, pattern = "^vitis40_")
-runs <- runs[file.exists(file.path(root, runs, "metrics.csv")) & runs != "vitis40_assessment"]
+set <- if (length(args) > 1) args[2] else NULL
+only <- if (!is.null(set)) unlist(yaml::read_yaml(file.path(set, "_base.yml"))$taxonomy$only)
+runs <- list.files(root, pattern = if (is.null(set)) "^vitis40_" else "^vitis(40|16)_")
+runs <- runs[file.exists(file.path(root, runs, "metrics.csv")) & !grepl("_assessment$", runs)]
 
 keep <- c("model_points", "presences_in_model", "presence_cells", "variables_selected", "threshold",
           "threshold_fold_min", "threshold_fold_max", "random_auc_mean", "spatial_auc_mean",
@@ -32,7 +39,8 @@ wide <- do.call(rbind, lapply(runs, function(run) {
   taxa$seconds <- timing$seconds[match(taxa$concept_id, timing$concept_id)]
   cbind(run = run, taxa)
 }))
-out <- file.path(root, "vitis40_assessment")
+if (!is.null(only)) wide <- wide[wide$concept_id %in% only, ]
+out <- file.path(root, if (is.null(set)) "vitis40_assessment" else paste0(basename(set), "_assessment"))
 dir.create(out, showWarnings = FALSE)
 readr::write_csv(wide, file.path(out, "per_taxon.csv"), na = "")
 

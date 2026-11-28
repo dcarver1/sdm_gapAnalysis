@@ -1,0 +1,12 @@
+# Change 11: no VSURF; a short predictor set chosen beforehand, pruned for correlation.
+# The set: annual mean temperature, temperature seasonality, annual
+# precipitation, precipitation seasonality, precipitation of the warmest
+# quarter, mean diurnal range, solar radiation, elevation.
+
+extends: _base.yml
+run_id: vitis16_fixedvars
+
+model:
+  variable_selection:
+    method: fixed
+    fixed: [bio_1, bio_12, bio_4, bio_15, bio_18, bio_2, srad, elevation]
