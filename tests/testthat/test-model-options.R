@@ -45,6 +45,13 @@ test_that("spatial blocks hold out places together and give an AUC per block", {
   auc <- spatial_block_auc(o$data, c("warm", "wet"), model_cfg(), 1, "lq")
   expect_equal(nrow(auc), 5)
   expect_true(all(auc$auc > 0.5, na.rm = TRUE))
+  cfg <- model_cfg()
+  cfg$model$spatial_blocks$partitions <- 3
+  three <- spatial_block_auc(o$data, c("warm", "wet"), cfg, 1, "lq")
+  expect_equal(as.vector(table(three$partition)), c(5, 5, 5))
+  expect_equal(three$auc[three$partition == 1], auc$auc)
+  expect_equal(spatial_auc_mean(three), mean(tapply(three$auc, three$partition, mean)))
+  expect_equal(block_seed("vitis_a"), block_seed("vitis_a"))
   expect_null(spatial_blocks(o$data[c(1:3, 200:300), ], 1))
 })
 
@@ -79,6 +86,63 @@ test_that("a fixed predictor set, a cap, and a full-model threshold are honoured
   expect_true(file.exists(file.path(dir, "sdm_full.tif")))
   cfg$model$threshold <- NULL
   expect_null(fit_sdm(o$data, c("warm", "wet"), cfg, 7)$full)
+})
+
+test_that("feature classes can be stated for every taxon", {
+  expect_equal(sdm_features(10, "lq"), "lq")
+  expect_equal(sdm_features(500, "lq"), "lq")
+  expect_error(sdm_features(10, "simple"), "feature classes")
+})
+
+test_that("replicates draw their own background and folds, and share the predictors", {
+  o <- options_data()
+  cfg <- model_cfg()
+  cfg$model$spatial_cv <- TRUE
+  cfg$model$variable_selection <- list(method = "fixed", fixed = list("warm", "wet"))
+  cfg$model$corr_pruning <- list(threshold = 0.7)
+  data <- lapply(1:3, function(r) {
+    model_data(o$world$presence, background_points(o$area, o$world$predictors, 600, replicate_seed(1, r)),
+               o$world$predictors)
+  })
+  one <- fit_taxon(data[1], names(o$world$predictors), cfg, 1, 5)
+  expect_equal(one$fit$evaluation, fit_sdm(data[[1]], c("warm", "wet"), cfg, 1)$evaluation)
+  expect_false("replicate" %in% names(one$fit$evaluation))
+  three <- fit_taxon(data, names(o$world$predictors), cfg, 1, 5)
+  expect_length(three$fit$models, 30)
+  expect_equal(as.vector(table(three$fit$evaluation$replicate)), c(10, 10, 10))
+  expect_equal(three$fit$evaluation[1:10, -1], one$fit$evaluation)
+  expect_equal(nrow(three$spatial), 5)
+  expect_true(all(three$spatial$auc > 0.5))
+  dir <- withr::local_tempdir()
+  p <- project_sdm(three$fit, o$world$predictors, o$area, dir)
+  expect_equal(p$threshold, mean(three$fit$evaluation$threshold))
+  cfg$model$threshold <- "full_model"
+  expect_error(fit_taxon(data, names(o$world$predictors), cfg, 1, 5), "replicates")
+})
+
+test_that("an ensemble of small models weights pairs by held-out skill and projects", {
+  o <- options_data()
+  cfg <- model_cfg()
+  cfg$model$small_models <- list(enabled = TRUE, features = "lq", inner_folds = 3)
+  set.seed(3)
+  o$data$noise <- runif(nrow(o$data))
+  small <- fit_model(o$data, c("warm", "wet", "noise"), "lqph", 1, cfg)
+  expect_s3_class(small$model, "small_models")
+  expect_equal(small$features, "lq")
+  expect_equal(sum(small$model$weights), 1)
+  expect_equal(small$model$pairs_offered, 3)
+  with_warm <- vapply(small$model$pairs, function(p) "warm" %in% p, logical(1))
+  expect_gt(min(small$model$weights[with_warm]), max(c(0, small$model$weights[!with_warm])))
+  p <- stats::predict(small$model, o$data, type = "logistic")
+  expect_true(all(p >= 0 & p <= 1))
+  expect_gt(mean(p[o$data$presence == 1]), mean(p[o$data$presence == 0]))
+  expect_equal(fit_model(o$data, c("warm", "wet", "noise"), "lqph", 1, cfg)$model$weights,
+               small$model$weights)   # the inner folds do not use the session's random numbers
+  fit <- fit_sdm(o$data, c("warm", "wet"), cfg, 7)
+  dir <- withr::local_tempdir()
+  projection <- project_sdm(fit, o$world$predictors, o$area, dir, workers = 2)
+  expect_true(file.exists(projection$files[["distribution"]]))
+  expect_equal(nrow(spatial_block_auc(o$data, c("warm", "wet"), cfg, 1, "lq")), 5)
 })
 
 test_that("a target-group background follows where records are", {

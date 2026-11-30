@@ -25,7 +25,8 @@ model:
   buffer_km: 50      # radius of the buffer method
   background_max: 10000   # one background cell per km2 of natural area, up to this
   regmult: 1         # maxnet regularisation multiplier
-  features: published   # feature classes by number of presences: published | maxent (Maxent's defaults)
+  features: published   # feature classes by number of presences: published | maxent (Maxent's
+                        # defaults), or the classes themselves for every taxon, e.g. lq
   one_per_cell: false   # published: every model point is a presence; true: one per predictor cell
   natural_area:
     min_points: 1    # points an ecoregion must hold to join the natural area
@@ -35,6 +36,14 @@ model:
   presences_per_predictor: ~ # ~ = no cap; e.g. 10 keeps at most one predictor per ten presences
   threshold: fold_mean       # fold_mean (published) | full_model (one model fitted to all the data)
   spatial_cv: false          # also report test AUC with spatial blocks held out
+  spatial_blocks:
+    partitions: 5            # the blocks are drawn this many times, the same in every run of a taxon
+  replicates: 1              # published: 1. More: that many background draws, each with its own
+                             # folds; the map is the median over all of them
+  small_models:
+    enabled: false           # true: an ensemble of two-predictor models in place of one model
+    features: lq             # feature classes of each small model
+    inner_folds: 3           # folds within the training set that weight the small models
   tune:
     enabled: false           # choose regmult and feature classes per taxon by spatial-block AUC
     regmult: [1, 2, 4]

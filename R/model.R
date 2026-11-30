@@ -181,6 +181,7 @@ fit_sdm <- function(data, variables, cfg, seed, features = NULL, regmult = NULL)
   k <- if (n <= 12) 3 else if (n <= 25) 6 else 10
   if (is.null(features)) features <- sdm_features(n, cfg$model$features)
   if (is.null(regmult)) regmult <- cfg$model$regmult
+  if (isTRUE(cfg$model$small_models$enabled)) features <- cfg$model$small_models$features
 
   # folds are drawn within presences and within background, so every fold
   # holds its share of each
@@ -194,7 +195,7 @@ fit_sdm <- function(data, variables, cfg, seed, features = NULL, regmult = NULL)
   fit_fold <- function(i) {
     train <- data[fold != i, ]
     test <- data[fold == i, ]
-    fitted <- fit_maxnet(train, variables, features, regmult)
+    fitted <- fit_model(train, variables, features, regmult, cfg)
     model <- fitted$model
     used <- fitted$features
     predict_at <- function(d) as.numeric(stats::predict(model, d[variables], type = "logistic"))
@@ -222,7 +223,7 @@ fit_sdm <- function(data, variables, cfg, seed, features = NULL, regmult = NULL)
   # the distribution and its threshold; the folds then only evaluate
   full <- NULL
   if (identical(cfg$model$threshold, "full_model")) {
-    model <- fit_maxnet(data, variables, features, regmult)$model
+    model <- fit_model(data, variables, features, regmult, cfg)$model
     p <- as.numeric(stats::predict(model, data[variables], type = "logistic"))
     roc <- pROC::roc(data$presence, p, levels = c(0, 1), direction = "<", quiet = TRUE)
     full <- list(model = model, threshold = roc_threshold(roc)$threshold)
@@ -275,8 +276,10 @@ project_sdm <- function(fit, predictors, natural_area, dir, workers = 1) {
     # GDAL open can wait for ever on a lock (seen: an 11-hour hang)
     groups <- split(seq_along(fit$models), rep_len(seq_len(workers), length(fit$models)))
     jobs <- lapply(groups, function(g) {
-      callr::r_bg(function(env_file, models, files, share) {
+      callr::r_bg(function(env_file, models, files, share, predict_small) {
         loadNamespace("maxnet")
+        # a fresh process does not know this repo's predict method
+        assign("predict.small_models", predict_small, envir = globalenv())
         # each process may plan for its share of memory only
         terra::terraOptions(memfrac = 0.5 * share, progress = 0)
         for (i in seq_along(models)) {
@@ -285,7 +288,7 @@ project_sdm <- function(fit, predictors, natural_area, dir, workers = 1) {
         }
         TRUE
       }, args = list(env_file = env_file, models = fit$models[g], files = fold_files[g],
-                  share = 1 / workers),
+                  share = 1 / workers, predict_small = predict.small_models),
       supervise = TRUE)
     })
     on.exit(for (job in jobs) if (job$is_alive()) job$kill(), add = TRUE)

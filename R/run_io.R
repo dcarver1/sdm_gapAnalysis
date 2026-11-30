@@ -147,23 +147,25 @@ run_taxon_steps <- function(concept_id, taxon, records, project, cfg, protected_
   reason <- "fewer model points than model$min_points"
   predictor_names <- setdiff(names(predictors), unlist(cfg$model$exclude_predictors))
   presences <- model_presences(points, predictors, area, cfg)
-  data <- if (nrow(presences) >= cfg$model$min_points) {
-    model_data(presences, background_points(area, predictors, cfg$model$background_max, seed, target),
-               predictors)
+  replicates <- if (is.null(cfg$model$replicates)) 1L else as.integer(cfg$model$replicates)
+  draw <- function(r) {
+    model_data(presences, background_points(area, predictors, cfg$model$background_max,
+                                            replicate_seed(seed, r), target), predictors)
   }
+  data <- if (nrow(presences) >= cfg$model$min_points) draw(1L)
   # points in cells without predictor values drop out of the model data
   if (!is.null(data) && sum(data$presence == 1) < cfg$model$min_points) {
     reason <- "fewer points with predictor values than model$min_points"
     data <- NULL
   }
   if (!is.null(data)) {
-    selection <- select_variables(data, predictor_names, cfg, seed)
-    tuned <- if (isTRUE(cfg$model$tune$enabled)) tune_sdm(data, selection$variables, cfg, seed)
-    fit <- fit_sdm(data, selection$variables, cfg, seed, tuned$features, tuned$regmult)
+    fitted <- fit_taxon(c(list(data), lapply(seq_len(replicates)[-1], draw)), predictor_names, cfg,
+                        seed, block_seed(concept_id))
+    selection <- fitted$selection
+    tuned <- fitted$tuned
+    fit <- fitted$fit
+    spatial <- fitted$spatial
     projection <- project_sdm(fit, predictors, area, dir, cfg$model$fold_workers)
-    spatial <- if (isTRUE(cfg$model$spatial_cv)) {
-      spatial_block_auc(data, selection$variables, cfg, seed, fit$features, fit$regmult)
-    }
     validity <- assess_validity(fit$evaluation, projection$asd15, cfg, spatial)
     readr::write_csv(selection$table, file.path(dir, "variables.csv"))
     readr::write_csv(fit$evaluation, file.path(dir, "evaluation.csv"))
@@ -184,7 +186,7 @@ run_taxon_steps <- function(concept_id, taxon, records, project, cfg, protected_
         metric = c("spatial_blocks", "spatial_auc_mean", "spatial_auc_min", "spatial_auc_sd",
                    "random_auc_mean", "threshold_fold_min", "threshold_fold_max",
                    "presence_cells", "regmult"),
-        value = c(sum(!is.na(spatial$auc)), mean(spatial$auc, na.rm = TRUE),
+        value = c(sum(!is.na(spatial$auc[spatial$partition == 1])), spatial_auc_mean(spatial),
                   suppressWarnings(min(spatial$auc, na.rm = TRUE)), stats::sd(spatial$auc, na.rm = TRUE),
                   mean(fit$evaluation$auc_test), min(fit$evaluation$threshold),
                   max(fit$evaluation$threshold), length(unique(cells)), fit$regmult),

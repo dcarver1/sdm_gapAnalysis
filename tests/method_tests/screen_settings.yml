@@ -1,0 +1,38 @@
+# Settings screened without projection (tests/method_tests/screen.R), each
+# laid over config/vitis16/_base.yml. `config` is what the setting changes;
+# `seeds` how many of the five run seeds it is run with (default all);
+# `nested_tune` scores tuning on blocks it was not chosen on.
+
+baseline: {}
+
+# A. averaged fits
+replicates3:
+  config: {model: {replicates: 3}}
+replicates5:
+  config: {model: {replicates: 5}}
+
+# B. ensemble of small models
+small_models:
+  config: {model: {small_models: {enabled: true}}}
+
+# C. simpler models
+fixedvars:
+  config:
+    model:
+      variable_selection:
+        method: fixed
+        fixed: [bio_1, bio_12, bio_4, bio_15, bio_18, bio_2, srad, elevation]
+simple_features:
+  config: {model: {features: lq, regmult: 2}}
+fixedvars_simple:
+  config:
+    model:
+      features: lq
+      regmult: 2
+      variable_selection:
+        method: fixed
+        fixed: [bio_1, bio_12, bio_4, bio_15, bio_18, bio_2, srad, elevation]
+tune_nested:
+  seeds: 3
+  nested_tune: true
+  config: {model: {tune: {enabled: true}}}

@@ -56,7 +56,7 @@ unless noted.
 | `model.thin.enabled` | thin dense reference points before modelling | false |
 | `model.corr_pruning.full` | test every predictor for correlation, not just the top five | false |
 | `model.one_per_cell` | keep one presence per predictor cell | false |
-| `model.features` | feature classes by number of presences: `published` (lp to 12, then lqph) or `maxent` (l under 10, q from 10, h from 15, p from 80) | published |
+| `model.features` | feature classes by number of presences: `published` (lp to 12, then lqph) or `maxent` (l under 10, q from 10, h from 15, p from 80); or the classes themselves, e.g. `lq` | published |
 | `model.presences_per_predictor` | cap the predictors at one per this many presences | no cap |
 | `model.exclude_predictors` | predictors never offered to selection | none |
 | `model.variable_selection.method` | `vsurf`, or `fixed` with the list in `fixed` | vsurf |
@@ -65,6 +65,9 @@ unless noted.
 | `model.threshold` | `fold_mean` (median of folds, mean fold threshold) or `full_model` (one model on all points) | fold_mean |
 | `model.tune.enabled` | choose regularisation and feature classes per taxon by spatial-block AUC | false |
 | `model.spatial_cv` | also report AUC on spatial blocks | false |
+| `model.spatial_blocks.partitions` | how many times the spatial blocks are drawn; the AUC is the mean. The blocks do not depend on the run seed | 5 |
+| `model.replicates` | background draws, each with its own folds; the map is the median over all of them | 1 |
+| `model.small_models.enabled` | an ensemble of two-predictor models, weighted by held-out skill, in place of one model | false |
 | `model.validity.basis` | the AUCs the validity rule reads: `random` folds or `spatial` blocks | random |
 | `model.validity.*` | the limits of the validity rule | AUC > 0.7, SD < 0.15, ASD15 <= 10 % |
 | `model.validity.on_fail` | what an invalid model does: `flag` it, or use the `buffer` method | flag |

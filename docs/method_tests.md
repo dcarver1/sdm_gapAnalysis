@@ -115,6 +115,43 @@ On all 39 taxa the first five give the same picture: mean changes of
 Taking each taxon's best spatial-block AUC over the baseline and the five
 full runs, 9 of 36 are still below 0.7.
 
+### 6. Which part of the seed does it (29 November)
+
+Finding 3 changed everything the seed touches at once. Here one part was
+redrawn at a time over five seeds, for six taxa of the screening set
+(rufotomentosa, x champinii, blancoi, peninsularis, munsoniana, simpsonii),
+without projecting maps: area is the share of a fixed sample of 20,000
+natural-area cells predicted present (`tests/method_tests/seed_parts.R`;
+tables in `data/runs/vitis16_assessment/seed_parts/`). The base case gives
+the baseline run's spatial-block AUC exactly for all six.
+
+| Part redrawn | Spatial-block AUC, mean SD between seeds | Area, mean coefficient of variation |
+|---|---|---|
+| The spatial blocks only (the model is the same) | 0.036 | 0 |
+| The background only | 0.027 | 11 % |
+| The folds only | 0 | 8 % |
+| The VSURF seed only | 0.010 | 2 % |
+| Everything | 0.047 | 12 % |
+
+- **Most of the movement in AUC is the test, not the model.** Redrawing
+  the blocks alone moves peninsularis by 0.18 (its 0.19 in finding 3) and
+  blancoi by 0.13. The comparisons of finding 4 were made on blocks that
+  changed with the seed; within one seed every change had the same blocks,
+  so those comparisons stand, but the "seed" yardstick of finding 3 is
+  mostly this.
+- **The background draw is the main source in the model itself**, for AUC
+  and for area; the largest swing in area is rufotomentosa (17 presences),
+  1.9 times between draws.
+- **The folds move the area** by 4 to 17 % in the five smaller taxa (1 % in
+  simpsonii, 303 presences), through the threshold and the fold median, and
+  not the AUC, which is measured on its own models.
+- **The VSURF seed changes nothing in four of the six**; only x champinii
+  and rufotomentosa, the two with fewest presences, are affected.
+
+What follows from it (decision 51): the blocks are now the same in every
+run of a taxon and drawn five times, and averaging, where it is tested,
+averages background draws and folds, with one predictor selection.
+
 ## Recommendations (for the user to decide)
 
 1. **Judge validity on spatial blocks** (`model.validity.basis: spatial`,

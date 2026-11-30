@@ -287,6 +287,31 @@ read-only reference).
 50. **A result lost by a forked worker is recomputed, never dropped**
     (`fork_lapply`): a worker that dies returns nothing with only a
     warning, which silently removed two of riparia's spatial blocks.
+51. **Spatial blocks do not depend on the run seed, and are drawn five
+    times (2026-11-30).** Redrawing the blocks alone moved a taxon's
+    spatial-block AUC by up to 0.18 with the model unchanged
+    (`docs/method_tests.md`, finding 6). The blocks are now seeded from the
+    concept id (`block_seed()`), drawn `model.spatial_blocks.partitions`
+    times (5), and the AUC is the mean over the partitions. Only the
+    diagnostic changes (and tuning and `validity.basis: spatial`, which read
+    it); spatial-block AUCs of runs before this date are not comparable
+    with later ones. Tuning draws the blocks once, to keep its grid
+    affordable.
+52. **Next round of method tests, agreed with the user (2026-11-30)**:
+    averaged fits (`model.replicates`: several background draws, each with
+    its own folds, one predictor selection), the ensemble of small models
+    (`model.small_models`, on every taxon of the screening set, not only
+    the small ones: the user's choice), and simpler models (a fixed
+    predictor set, linear and quadratic features with regularisation 2,
+    both, and tuning scored on blocks it was not chosen on). All are
+    settings, off by default. They are screened without projecting maps
+    (`tests/method_tests/screen.R`: spatial-block AUC, and area from a
+    fixed sample of cells), with five seeds a setting (three for nested
+    tuning) on the 16 taxa. What survives goes through the pipeline with
+    three seeds on the 16, then every taxon, before it can be a default.
+    The ensemble is built from my recollection of Breiner et al. (2015),
+    not checked against the paper.
+53. **Stage 4 genus: Cucurbita** (user, 2026-11-29). Not started.
 
 ## Open
 
